@@ -25,7 +25,7 @@ echo
 # calib_handeye_path="${root_dir}/demo/data/calib/d405/calib_handeye.json"
 
 # # 夹爪参数文件路径
-# gripper_path="${root_dir}/demo/data/calib/d405/gripper_body.json"
+# calib_gripper_path="${root_dir}/demo/data/calib/d405/gripper_body.json"
 
 # # 模板文件的目录
 # tmpl_dir="${root_dir}/demo/data/benchmark/d405/grasp_3d"  
@@ -42,7 +42,7 @@ cam_params_path="${root_dir}/demo/data/calib/g305/cam_params.json"
 calib_handeye_path="${root_dir}/demo/data/calib/g305/calib_handeye.json"
 
 # 夹爪参数文件路径
-gripper_path="${root_dir}/demo/data/calib/g305/gripper_body.json"
+calib_gripper_path="${root_dir}/demo/data/calib/g305/gripper_body.json"
 
 # 模板文件的目录
 tmpl_dir="${root_dir}/demo/data/benchmark/g305/grasp_3d" 
@@ -60,7 +60,7 @@ place_pose="[0.06029420, 0.28073100, 0.25423200, 0.72462909, 0.68913908, -0.0000
 python3 ${root_dir}/examples/benchmark/src/test_tmpl_grasp_3d.py \
     --cam_params_path ${cam_params_path} \
     --calib_handeye_path ${calib_handeye_path} \
-    --gripper_path ${gripper_path} \
+    --calib_gripper_path ${calib_gripper_path} \
     --color_img_topic ${color_img_topic} \
     --depth_img_topic ${depth_img_topic} \
     --tmpl_dir ${tmpl_dir} \

@@ -3,11 +3,12 @@
 """
 
 import logging
+import time
 
 import transforms3d
 import numpy as np
 
-from typing_extensions import List
+from typing_extensions import List, Tuple
 
 # 自研机械臂 CARM 的 Python API
 import carm
@@ -75,7 +76,7 @@ class ArmWrapper:
 
         self.init_joints = [0] * len(self.get_joints())
         """机械臂的初始关节角度"""
-        
+
         logging.info(f'{GREEN}Arm has {len(self.init_joints)} joints.{RESET}')
 
         logging.info(f'{GREEN}Arm initialized.{RESET}')
@@ -119,7 +120,7 @@ class ArmWrapper:
             (bool): 是否设置成功
         """
 
-        logging.info(f'Setting control mode to: {GREEN}[{control_mode}]{RESET}...')
+        logging.info(f'Setting control mode to: {GREEN}[{control_mode}]{RESET} ...')
 
         return self.arm.set_control_mode(control_mode)
     # end def set_control_mode
@@ -133,7 +134,7 @@ class ArmWrapper:
             (bool): 是否设置成功
         """
 
-        logging.info(f'Setting speed level to: {GREEN}[{speed_level}]{RESET}...')
+        logging.info(f'Setting speed level to: {GREEN}[{speed_level}]{RESET} ...')
 
         return self.arm.set_speed_level(float(speed_level) / 10.0, 20)
     # end def set_speed_level
@@ -190,18 +191,21 @@ class ArmWrapper:
     def set_joints(self,
                    target_joints: List[float],
                    desire_time: float = -1,
-                   move_line: bool = False) -> bool:
+                   move_line: bool = False,
+                   th_joint_err: float = 0.1) -> bool:
         """
         设置机械臂的关节角度     
         Args:
             target_joints (List[float]): 目标机械臂的关节角度列表
             desire_time (float): 期望的运动时间, 单位( 秒 ), 默认值为-1表示使用机械臂默认速度, 当 move_line=True 时, 该参数会被忽略
             move_line (bool): 是否进行直线运动, 默认值为 False
+            th_joint_err (float): 关节角度误差阈值, 单位: deg, 默认值为 0.1
         Returns:
             (bool): 设置是否成功
         """
 
-        assert len(target_joints) == len(self.init_joints), f"Joint angles must be a list of {len(self.init_joints)} elements."
+        assert len(target_joints) == self.init_joints, \
+            f"target_joints length ({len(target_joints)}) must match the the arm joints length ({self.init_joints})."
 
         if move_line:
             is_ok = self.arm.move_line_joint(target_joints)
@@ -210,25 +214,56 @@ class ArmWrapper:
         # end if
 
         if not is_ok:
-            logging.error(f'Failed to reach target joint angles: {target_joints}')
+            logging.error(f'Failed to send joints to arm sdk: {target_joints}')
             return False
+        # end if
+
+        # 检查是否到达目标关节角度
+        try_cnt = 0
+        is_ok = False
+        while try_cnt < 10:
+            current_joints = self.get_joints()
+            max_joint_error = max(abs(np.array(current_joints) - np.array(target_joints)))  # 关节角度误差, 单位: deg
+
+            # logging.info(f'{GREEN}joint error( deg ): {joint_error:.3f}{RESET}')
+
+            if max_joint_error > th_joint_err:  # 关节角度误差大于阈值
+                try_cnt += 1
+                time.sleep(0.5)
+            else:
+                is_ok = True
+                break
+            # end if
+        # end while
+
+        if not is_ok:
+            delta_joints = np.array(current_joints) - np.array(target_joints)
+            logging.error(f'{RED}Failed to reach target joints, '
+                          f'delta joints( deg ): {delta_joints}{RESET}')
+            return False
+        # end if
 
         return True
     # end def set_joints
 
     def set_pose(self,
                  T_base_end: np.ndarray,
-                 move_line: bool = False,) -> bool:
+                 move_line: bool = False,
+                 th_pos_err: float = 1.0,
+                 th_rot_err: float = 1.0) -> bool:
         """ 
         设置机械臂的位姿        
         Args:
             T_base_end (np.ndarray): 目标机械臂的位姿矩阵, 4*4 的齐次变换矩阵
             move_line (bool): 是否进行直线运动, 默认值为 False
+            th_pos_err (float): 位置误差阈值, 单位: mm, 默认值为 1.0
+            th_rot_err (float): 旋转误差阈值, 单位: deg, 默认值为 1.0
         Returns:
             (bool): 设置是否成功
         """
 
         target_pose = self.matrix_to_array(T_base_end)
+        init_T_base_end = self.get_pose()
 
         if move_line:
             is_ok = self.arm.move_line_pose(target_pose)
@@ -238,6 +273,55 @@ class ArmWrapper:
 
         if not is_ok:
             logging.error(f'Failed to send pose to arm sdk: {target_pose}')
+            return False
+        # end if
+
+        def pose_diff(T1: np.ndarray, T2: np.ndarray) -> Tuple[float, float]:
+            """
+            计算两个位姿矩阵之间的位置误差和旋转误差    
+            Args:
+                T1 (np.ndarray): 位姿矩阵1, 4*4 的齐次变换矩阵
+                T2 (np.ndarray): 位姿矩阵2, 4*4 的齐次变换矩阵
+            Returns:
+                (float, float): 位置误差( mm ), 旋转误差( deg )
+            """
+
+            position_error = np.linalg.norm(T1[:3, 3] - T2[:3, 3]) * 1000  # 位置误差, 单位: mm
+
+            delta_R = T1[:3, :3] @ T2[:3, :3].T
+            angle_error = abs(transforms3d.axangles.mat2axangle(delta_R)[1] * 180 / np.pi)  # 旋转误差角度, 单位: 度
+
+            return position_error, angle_error
+        # end def pose_diff
+
+        # 检查是否到达目标位姿
+        try_cnt = 0
+        is_ok = False
+        while try_cnt < 10:
+
+            position_diff, angle_diff = pose_diff(init_T_base_end, self.get_pose())
+            position_error, angle_error = pose_diff(T_base_end, self.get_pose())
+
+            # logging.info(f'{GREEN}position error( mm ): {position_error:.3f}, angle error( deg ): {angle_error:.3f}{RESET}')
+
+            if position_error > th_pos_err or angle_error > th_rot_err:  # 位置误差大于阈值 or 旋转误差大于阈值
+                try_cnt += 1
+                time.sleep(0.5)
+            else:
+                is_ok = True
+                break
+            # end if
+
+            if try_cnt > 1:
+                if position_diff < 0.5 and angle_diff < 0.5:  # 位姿变化很小, 说明机械臂可能卡住了
+                    return False
+                # end if
+            # end if
+        # end while
+
+        if not is_ok:
+            logging.error(f'{RED}Failed to reach target pose, '
+                          f'position error( mm ): {position_error:.3f}, angle error( deg ): {angle_error:.3f}{RESET}')
             return False
         # end if
 

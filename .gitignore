@@ -14,6 +14,8 @@ examples/benchmark/src/__pycache__
 
 examples/common/src/__pycache__
 
+examples/extra/src/__pycache__
+
 ## 下面是一些测试文件和脚本
 
 test

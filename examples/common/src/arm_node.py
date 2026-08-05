@@ -46,7 +46,7 @@ if __name__ == '__main__':
     parser.add_argument("--calib_handeye_path", type=str,
                         help="手眼标定文件的路径, 包含相机与机械臂的位姿关系")
 
-    parser.add_argument("--gripper_path", type=str,
+    parser.add_argument("--calib_gripper_path", type=str,
                         help="夹爪标定文件的路径, 包含夹爪的尺寸和位姿信息")
 
     parser.add_argument("--frame_id", type=str,
@@ -61,14 +61,14 @@ if __name__ == '__main__':
     arm_index = args.arm_index
 
     calib_handeye_path = reset_empty_str(args.calib_handeye_path)
-    gripper_path = reset_empty_str(args.gripper_path)
+    calib_gripper_path = reset_empty_str(args.calib_gripper_path)
     frame_id = reset_empty_str(args.frame_id)
     pc_frame_id = reset_empty_str(args.pc_frame_id)
 
     print()
     print(f'arm index: {BLUE}{arm_index}{RESET}')
     print(f'calib_handeye_path: {BLUE}{calib_handeye_path}{RESET}')
-    print(f'gripper_path: {BLUE}{gripper_path}{RESET}')
+    print(f'calib_gripper_path: {BLUE}{calib_gripper_path}{RESET}')
     print(f'frame_id: {BLUE}{frame_id}{RESET}')
     print(f'pc_frame_id: {BLUE}{pc_frame_id}{RESET}')
     print()
@@ -85,8 +85,8 @@ if __name__ == '__main__':
     # end if
 
     # 读取夹爪模型
-    if gripper_path is not None:
-        gripper_data_dict = mmengine.load(gripper_path)
+    if calib_gripper_path is not None:
+        gripper_data_dict = mmengine.load(calib_gripper_path)
         gripper_width = gripper_data_dict['width']
         gripper_thickness = gripper_data_dict['thickness']
         T_cam_gripper = np.array(gripper_data_dict['T_cam_gripper'], dtype=np.float32)
@@ -134,7 +134,7 @@ if __name__ == '__main__':
         arm_node.publish_pose(T_base_end)  # 发布机械臂末端位姿
         arm_node.publish_joints(joints)  # 发布机械臂关节角度
 
-        if gripper_path is not None and T_end_cam is not None:
+        if calib_gripper_path is not None and T_end_cam is not None:
             arm_node.publish_grippers(gripper_body,
                                       gripper_dist,
                                       T_base_end,

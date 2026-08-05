@@ -26,8 +26,8 @@ calib_handeye_path="${root_dir}/demo/data/calib/g305/calib_handeye.json"
 # calib_handeye_path="${root_dir}/data/calib/calib_handeye.json"
 
 # 夹爪参数文件路径
-gripper_path="${root_dir}/demo/data/calib/g305/gripper_body.json"
-# gripper_path="${root_dir}/data/calib/gripper_body.json"
+calib_gripper_path="${root_dir}/demo/data/calib/g305/gripper_body.json"
+# calib_gripper_path="${root_dir}/data/calib/gripper_body.json"
 
 # RGB-D 图像话题名称
 color_img_topic="/gemini305/color/image_raw"
@@ -52,7 +52,7 @@ python3 ${script_dir}/../src/test_tmpl_grasp_3d.py \
     --arm_index ${arm_index} \
     --cam_params_path ${cam_params_path} \
     --calib_handeye_path ${calib_handeye_path} \
-    --gripper_path ${gripper_path} \
+    --calib_gripper_path ${calib_gripper_path} \
     --color_img_topic ${color_img_topic} \
     --depth_img_topic ${depth_img_topic} \
     --tmpl_dir ${tmpl_dir} \

@@ -156,16 +156,23 @@ carm_grasp/
 │   │   │   ├── calib_camera.py    #   相机内参标定（基于 AprilTag 标定板）
 │   │   │   ├── calib_gripper.py   #   夹爪标定（夹爪→相机位姿）
 │   │   │   ├── calib_handeye.py   #   手眼标定（AX=XB）
-│   │   │   ├── verify_handeye.py  #   手眼标定验证工具
-│   │   │   └── create_collect_actions.py  # 自动生成采集动作模板（半球面采样）
+│   │   │   ├── collect_handeye.py #   手动采集手眼标定图像与机械臂位姿
+│   │   │   └── verify_handeye.py  #   手眼标定验证工具
 │   │   └── scripts/               # 对应 shell 启动脚本
 │   │
-│   └── benchmark/
-│       ├── src/                   # 抓取基准示例
-│       │   ├── create_tmpl_grasp_2d.py  # 创建 2D 抓取模板
-│       │   ├── test_tmpl_grasp_2d.py    # 测试 2D 视觉伺服抓取
-│       │   ├── create_tmpl_grasp_3d.py  # 创建 3D 抓取模板
-│       │   └── test_tmpl_grasp_3d.py    # 测试 3D 视觉伺服抓取
+│   ├── benchmark/
+│   │   ├── src/                   # 抓取基准示例
+│   │   │   ├── create_tmpl_grasp_2d.py  # 创建 2D 抓取模板
+│   │   │   ├── test_tmpl_grasp_2d.py    # 测试 2D 视觉伺服抓取
+│   │   │   ├── create_tmpl_grasp_3d.py  # 创建 3D 抓取模板
+│   │   │   └── test_tmpl_grasp_3d.py    # 测试 3D 视觉伺服抓取
+│   │   └── scripts/               # 对应 shell 启动脚本
+│   │
+│   └── extra/                     # 扩展示例
+│       ├── src/
+│       │   ├── record.py          #   录制 AprilTag 参考位姿与目标动作
+│       │   ├── play.py            #   视觉定位后复现已录制动作
+│       │   └── create_collect_actions.py  # 自动生成采集动作模板（半球面采样）
 │       └── scripts/               # 对应 shell 启动脚本
 │
 ├── demo/                          # 开箱即用演示（预配置好的脚本 + 示例数据）
@@ -174,9 +181,11 @@ carm_grasp/
 │   │   ├── calib/                 #   标定结果（D405 / G305 相机参数、手眼矩阵、夹爪模型）
 │   │   │                          #   ⚠ 仅供格式参考，实际使用需用自己的硬件重新标定
 │   │   ├── collect/               #   采集数据样例
-│   │   └── benchmark/             #   抓取模板样例（grasp_2d / grasp_3d）
+│   │   ├── benchmark/             #   抓取模板样例（grasp_2d / grasp_3d）
+│   │   └── extra/                 #   扩展示例的录制模板
 │   └── scripts/                   #   可直接运行的启动脚本（action_record、auto_collect、标定、测试）
 │
+├── docs/                          # README 图片、动画、标定板及 3D 打印模型
 ├── rviz/                          # RViz 配置文件
 ├── scripts/                       # 通用脚本（open_rviz.sh）
 └── results/                       # 调试/运行结果输出
@@ -225,6 +234,8 @@ flowchart TD
 1. **录制采集轨迹** — 再次运行 `action_record.py`，录制一组新的轨迹模板。注意：手眼标定的轨迹需要让标定板始终在视野内，且末端姿态变化足够丰富（平移 + 旋转），保存到 `calib_handeye` 目录。
 2. **自动采集** — 运行 `auto_collect.py`（手眼标定配置），同时采集彩色图、深度图和机械臂末端位姿。
 3. **执行标定** — 运行 `calib_handeye.py`，求解 $AX = XB$ 得到末端到相机的变换矩阵 $T_{end}^{cam}$，生成 `calib_handeye.json`。
+
+> 也可运行 `collect_handeye.py`，拖动机械臂并在图像窗口中按 `s`，直接成对保存彩色图像、末端位姿和对应动作模板；按 `p` 切换 POSITION / TEACH 模式，按 `Esc` 完成并写入 `arm_pose.json`。
 
 #### 手眼标定验证（步骤 ⑦，可选）
 
@@ -305,6 +316,7 @@ arm.set_control_mode(ArmWrapper.ControlMode.PF)   # POSITION / MIT / TEACH / PF
 arm.set_joints(arm.init_joints)                    # 关节角控制（关节数动态获取）
 arm.set_pose(T_base_end)                           # 末端位姿控制 (4×4)
 arm.set_gripper_dist(0.05)                         # 夹爪开度 (m)
+joints_list = arm.inverse_kinematics([T_base_end]) # 批量逆运动学；无解项返回空列表
 
 # 状态查询
 T = arm.get_pose()                                 # 末端位姿
@@ -329,6 +341,12 @@ cam_node = CamNode(
 )
 imgs = cam_node.get_frames()  # 获取一帧同步图像
 ```
+
+### `arm_ros_utils.py` — ArmNode / TargetArmNode
+
+- **ArmNode**：发布实际机械臂末端位姿、关节角和夹爪 Marker。
+- **TargetArmNode**：发布规划中的目标末端位姿和夹爪 Marker，用于在 RViz 中预览。
+- `pose_to_msg()`、`pose_to_transform_stamped()`：将 4×4 位姿矩阵转换为 ROS2 位姿或 TF 消息。
 
 ### `vision_utils.py` — 视觉匹配与工具
 
@@ -435,15 +453,15 @@ bash examples/common/scripts/verify_handeye.sh
 cd demo/scripts
 
 # ⑧ 夹爪标定 → 生成 gripper_body.json
-#    修改 calib_gripper.sh：确认话题名、cam_params_path、calib_handeye_path
+#    修改 calib_gripper.sh：确认话题名、cam_params_path、calib_gripper_path
 ./calib_gripper.sh
 ```
 
 #### 验证标定结果
 
 ```bash
-# 启动 RViz 检查 TF 树和点云对齐情况
-../scripts/open_rviz.sh
+# 启动 RViz 检查 TF 树和点云对齐情况（项目根目录执行）
+bash scripts/open_rviz.sh
 
 # 另开终端，启动机械臂状态发布节点（观察 arm_end→camera 的 TF）
 bash examples/common/scripts/arm_node.sh
@@ -456,35 +474,31 @@ bash examples/common/scripts/arm_node.sh
 #### 第四阶段：2D 抓取（步骤 ⑨–⑩）
 
 ```bash
-cd demo/scripts
-
 # ⑨ 创建 2D 抓取模板
-#    修改 create_tmpl_grasp_2d.sh：确认话题名、cam_params_path、tmpl_dir
-./create_tmpl_grasp_2d.sh
+#    修改 examples/benchmark/scripts/create_tmpl_grasp_2d.sh：确认话题名、cam_params_path、tmpl_dir
+bash examples/benchmark/scripts/create_tmpl_grasp_2d.sh
 #    交互录制：g→抓取位姿, n→near, b→next_near, f→far, d→next_far
 
 # ⑩ 测试 2D 抓取
-#    修改 test_tmpl_grasp_2d.sh：
+#    修改 demo/scripts/test_tmpl_grasp_2d.sh：
 #      - 确认话题名、cam_params_path、calib_handeye_path、tmpl_dir
 #      - 填入 detect_pose 和 place_pose（获取方法见下文）
-./test_tmpl_grasp_2d.sh
+bash demo/scripts/test_tmpl_grasp_2d.sh
 ```
 
 #### 第四阶段：3D 抓取（步骤 ⑨–⑩）
 
 ```bash
-cd demo/scripts
-
 # ⑨ 创建 3D 抓取模板
-#    修改 create_tmpl_grasp_3d.sh：确认话题名、cam_params_path、calib_handeye_path、tmpl_dir
-./create_tmpl_grasp_3d.sh
+#    修改 examples/benchmark/scripts/create_tmpl_grasp_3d.sh：确认话题名、cam_params_path、calib_handeye_path、tmpl_dir
+bash examples/benchmark/scripts/create_tmpl_grasp_3d.sh
 #    交互录制：g→抓取位姿, r→预备位姿（同时匹配 T_cam_model）
 
 # ⑩ 测试 3D 抓取
-#    修改 test_tmpl_grasp_3d.sh：
-#      - 确认话题名、cam_params_path、calib_handeye_path、gripper_path、tmpl_dir
+#    修改 demo/scripts/test_tmpl_grasp_3d.sh：
+#      - 确认话题名、cam_params_path、calib_handeye_path、calib_gripper_path、tmpl_dir
 #      - 填入 detect_pose 和 place_pose
-./test_tmpl_grasp_3d.sh
+bash demo/scripts/test_tmpl_grasp_3d.sh
 ```
 
 ---
@@ -548,7 +562,7 @@ MIT License — 详见 [LICENSE](./LICENSE)。
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
 - `--calib_handeye_path`：手眼标定文件路径（可选，不提供则不发布夹爪 Marker 和相机 TF）。
-- `--gripper_path`：夹爪标定文件路径（可选，不提供则不发布夹爪 Marker）。
+- `--calib_gripper_path`：夹爪标定文件路径（可选，不提供则不发布夹爪 Marker）。
 - `--frame_id`：机械臂基座坐标系名称（可选，默认 `base_link`）。
 - `--pc_frame_id`：相机点云坐标系名称（可选，不提供则不发布相机 TF）。
 
@@ -637,6 +651,7 @@ bash examples/common/scripts/action_play.sh
 - `--tmpl_dir`：动作模板目录（通常由 `action_record.py` 录制生成）。
 - `--img_topic_list`：需要采集的图像话题列表，可传入多路图像（如彩色+深度）。
 - `--data_dir`：结果保存目录。
+- `--enable_loop`：执行完全部模板后重新从头采集。
 - `--debug`：开启后，每个模板执行前等待确认。
 
 输出内容：
@@ -649,14 +664,43 @@ bash examples/common/scripts/action_play.sh
 - 机械臂会先打开夹爪，再切换到 `PF` 控制模式执行模板。
 - `arm_pose.json` 中会记录 `eye_in_hand=true`，后续 `calib_handeye.py` 会读取这个信息。
 - `demo/scripts/auto_collect.sh` 内置了两套配置（注释切换）：
-	- **手眼标定采集**：模板目录指向 `demo/data/action/calib_handeye/`，采集彩色+深度图，结果写入 `demo/data/collect/calib_handeye/`。
-	- **相机标定采集**：模板目录指向 `demo/data/action/calib_camera/`，仅采集彩色图，结果写入 `demo/data/collect/calib_camera/`。
+	- **手眼标定采集**：模板目录指向 `demo/data/action/calib_handeye/`，采集彩色+深度图，结果写入 `demo/data/collect/<camera>/calib_handeye/`。
+	- **相机标定采集**：模板目录指向 `demo/data/action/calib_camera/`，仅采集彩色图，结果写入 `demo/data/collect/<camera>/calib_camera/`。
 - 你也可以用 `action_record.py` 为任意采集任务录制自定义模板，然后交给 `auto_collect.py` 批量执行。
 
 运行方式：
 
 ```bash
 bash examples/common/scripts/auto_collect.sh
+```
+
+#### collect_handeye.py
+
+用途：交互式采集手眼标定数据。每次保存都会同步记录当前彩色图像、机械臂末端位姿和动作模板，适合直接拖动机械臂选择标定视角。
+
+主要参数：
+
+- `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--img_topic`：彩色图像话题。
+- `--data_dir`：结果保存目录；若目录已存在，程序会在确认后清空并重新采集。
+- `--eye_in_hand`：将采集结果标记为眼在手数据。
+
+输出内容：
+
+- `data_dir/cam0/<idx>.png`
+- `data_dir/arm_pose.json`
+- `data_dir/action/<idx>.json`
+
+交互按键：
+
+- `s`：保存当前图像、末端位姿和动作模板。
+- `p`：切换 POSITION / TEACH 控制模式。
+- `Esc`：结束采集并写入 `arm_pose.json`。
+
+运行方式：
+
+```bash
+bash examples/common/scripts/collect_handeye.sh
 ```
 
 #### calib_camera.py
@@ -687,53 +731,6 @@ bash examples/common/scripts/auto_collect.sh
 
 ```bash
 bash examples/common/scripts/calib_camera.sh
-```
-
-#### create_collect_actions.py
-
-用途：自动生成用于 `auto_collect.py` 的机械臂动作模板。核心思路是在以 `target_point` 为球心、指定半径的半球面上采样相机位姿（相机 Z 轴始终指向目标点），通过手眼标定矩阵 $T_{end}^{cam}$ 将相机位姿转换为机械臂末端位姿，再利用逆运动学过滤不可达位姿，最终保存为 action 模板 JSON。可选使用 Open3D 可视化所有可达末端位姿和对应相机视线。
-
-> **典型工作流**：`create_collect_actions.py`（自动生成采集模板）→ `auto_collect.py`（自动采集数据）→ `calib_handeye.py` / `calib_camera.py`（执行标定）
-
-依赖：
-
-- `data/calib/calib_handeye.json`（手眼标定结果，用于将相机位姿转换为末端位姿）
-
-主要参数：
-
-- `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
-- `--calib_handeye_path`：手眼标定文件路径（必须包含 $T_{end}^{cam}$，eye-in-hand）。
-- `--tmpl_dir`：保存 action 模板 JSON 的目录。
-- `--target_point`：基座坐标系下相机需要指向的点 `[x, y, z]`，默认 `[0.3, 0, 0]`。
-- `--radius`：相机光心到 `target_point` 的球面半径（单位：米），可设置多个值。
-- `--max_angle_deg`：相机光心方向与 `view_axis` 的最大夹角（单位：度）。
-- `--num_polar`：极角方向采样数量，包含中心方向和最大夹角边界。
-- `--num_azimuth`：每个非零极角圆环上的方位角采样数量。
-- `--view_axis`：基座坐标系下相机光心所在半球的参考轴，默认基座 `+Z`。
-- `--project_axis`：选择相机 O-X 或 O-Y 轴的 XOY 平面投影方向对齐到目标投影方向（可选 `x` 或 `y`）。
-- `--min_otc_angle_deg`：基座 XOY 平面中角 O-T-C 的最小允许值，小于该角度的相机位姿会被剔除。
-- `--gripper_dist`：写入 action 模板的夹爪距离（单位：米）。
-- `--arm_ip`：机械臂 IP 地址（若未设置，则使用 `arm_index`）。
-- `--speed_level`：机械臂速度等级。
-- `--overwrite`：允许覆盖 `tmpl_dir` 下已有的同名 JSON 文件。
-- `--visualize`：使用 Open3D 可视化所有逆解可达的末端位姿和相机视线。
-- `--vis_frame_size`：Open3D 可视化中的坐标系尺寸（单位：米）。
-
-输出内容：
-
-- `tmpl_dir/0.json`、`tmpl_dir/1.json` ...
-- 每个模板包含 `T_base_end`、`joints`、`gripper_dist`、`T_base_cam`、`src_candidate_idx`。
-
-说明：
-
-- 生成的模板可直接交给 `auto_collect.py` 批量执行，用于手眼标定或相机标定的数据采集。
-- 相机位姿生成规则：相机光心位于 `view_axis` 方向的半球面上，相机 Z 轴始终指向 `target_point`，相机 O-X 或 O-Y 轴在基座 XOY 平面上的投影方向对齐到「相机光心投影点指向 `target_point` 投影点」的方向。
-- 使用 `ArmWrapper.inverse_kinematics` 剔除逆运动学无解的位姿。
-
-运行方式：
-
-```bash
-bash examples/common/scripts/create_collect_actions.sh
 ```
 
 #### calib_handeye.py
@@ -798,19 +795,19 @@ bash examples/common/scripts/verify_handeye.sh
 
 #### calib_gripper.py
 
-用途：根据 AprilTag 平面和深度图估计夹爪在相机坐标系下的位姿，并生成 `data/calib/gripper_body.json`。
+用途：根据 AprilTag 平面和深度图估计夹爪在相机坐标系下的位姿，并生成指定的 `gripper_body.json`。
 
 依赖：
 
 - `data/calib/cam_params.json`
-- `data/calib/calib_handeye.json`
 
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--cam_params_path`：包含内参、畸变参数和深度缩放的 RGB-D 相机参数文件。
+- `--calib_gripper_path`：夹爪标定结果的保存路径。
 - `--color_img_topic`：彩色图像话题。
 - `--depth_img_topic`：深度图像话题。
-- `--pc_frame_id`：点云坐标系名称。
 - `--gripper_size`：夹爪宽度和厚度，格式为 `[width, thickness]`，单位为米。
 
 交互按键：
@@ -819,12 +816,12 @@ bash examples/common/scripts/verify_handeye.sh
 - `a`：调整末端姿态，使末端朝下。
 - `,` / `.`：缩小 / 放大夹爪开口。
 - `t`：采集当前 RGB-D 数据并估计夹爪位姿。
-- `s`：保存标定结果到 `data/calib/gripper_body.json`。
+- `s`：保存标定结果到 `calib_gripper_path`。
 
 说明：
 
 - 当前实现会检测 AprilTag `id=0` 所在平面来估计夹爪坐标系。
-- 如果磁盘上已有 `gripper_body.json`，脚本会先加载，再允许覆盖保存。
+- `gripper_size` 描述两片夹爪接触面的宽度和厚度，保存结果同时包含 `T_cam_gripper`。
 
 运行方式：
 
@@ -1020,3 +1017,72 @@ bash examples/benchmark/scripts/create_tmpl_grasp_3d.sh
 bash examples/benchmark/scripts/test_tmpl_grasp_3d.sh
 ```
 
+### extra — 扩展示例
+
+#### record.py / play.py
+
+用途：录制并复现一组相对于 AprilTag 参考位姿的机械臂动作。`record.py` 保存参考观测和多个目标末端位姿；`play.py` 在物体位置变化后重新定位标签，将示教动作转换到当前场景并依次执行。
+
+`record.py` 主要参数：
+
+- `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--cam_params_path`：相机参数文件路径。
+- `--tag_size` / `--tag_id`：目标 AprilTag 的边长（米）和 ID。
+- `--color_img_topic`：彩色图像话题。
+- `--tmpl_dir`：模板保存目录。
+
+录制按键与输出：
+
+- `r`：保存 `reference.json` 和 `reference-color.png`，包含参考末端位姿及 $T_{cam}^{tag}$。
+- `t`：保存当前目标到 `<idx>/target.json` 和 `target-color.png`。
+- `n`：目标编号加 1，编号从 `00` 开始。
+- `a`：对齐末端 Z 轴到基座 -Z；`,` / `.` 缩小 / 放大夹爪；`q` 退出。
+
+`play.py` 在上述参数之外还需要：
+
+- `--calib_handeye_path`：手眼标定文件路径。
+- `--detect_pose`：开始定位 AprilTag 的末端位姿 `[tx, ty, tz, qx, qy, qz, qw]`。
+- `--debug`：开启后在各运动步骤等待确认。
+
+运行方式：
+
+```bash
+bash examples/extra/scripts/record.sh
+bash examples/extra/scripts/play.sh
+```
+
+示例模板位于 `demo/data/extra/g305/`。
+
+#### create_collect_actions.py
+
+用途：自动生成用于 `auto_collect.py` 的机械臂动作模板。脚本在以 `target_point` 为球心、指定半径的半球面上采样相机位姿，通过手眼标定矩阵 $T_{end}^{cam}$ 转换为机械臂末端位姿，再利用逆运动学过滤不可达位姿。可选使用 Open3D 可视化所有可达位姿和相机视线。
+
+> **典型工作流**：`create_collect_actions.py`（自动生成采集模板）→ `auto_collect.py`（自动采集数据）→ 数据处理或标定
+
+主要参数：
+
+- `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--calib_handeye_path`：手眼标定文件路径（必须包含 $T_{end}^{cam}$，eye-in-hand）。
+- `--tmpl_dir`：保存 action 模板 JSON 的目录。
+- `--target_point`：基座坐标系下相机需要指向的点 `[x, y, z]`，默认 `[0.3, 0, 0]`。
+- `--radius`：相机光心到 `target_point` 的球面半径（单位：米），可设置多个值。
+- `--max_angle_deg`：相机光心方向与 `view_axis` 的最大夹角（单位：度）。
+- `--num_polar` / `--num_azimuth`：极角和方位角方向的采样数量。
+- `--view_axis`：相机光心所在半球的参考轴，默认基座 `+Z`。
+- `--project_axis`：选择相机 O-X 或 O-Y 轴的 XOY 平面投影方向（`x` 或 `y`）。
+- `--min_otc_angle_deg`：基座 XOY 平面中角 O-T-C 的最小允许值。
+- `--gripper_dist`：写入 action 模板的夹爪距离（单位：米）。
+- `--arm_ip` / `--speed_level`：机械臂 IP 地址和速度等级。
+- `--overwrite`：允许覆盖已有的同名 JSON 文件。
+- `--visualize` / `--vis_frame_size`：启用 Open3D 可视化并设置坐标系尺寸。
+
+输出内容：
+
+- `tmpl_dir/0.json`、`tmpl_dir/1.json` ...
+- 每个模板包含 `T_base_end`、`joints`、`gripper_dist`、`T_base_cam`、`src_candidate_idx`。
+
+运行方式：
+
+```bash
+bash examples/extra/scripts/create_collect_actions.sh
+```

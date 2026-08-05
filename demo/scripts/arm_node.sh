@@ -18,7 +18,7 @@ echo
 calib_handeye_path="${root_dir}/demo/data/calib/d405/calib_handeye.json"
 
 # 夹爪参数文件路径
-gripper_path="${root_dir}/demo/data/calib/d405/gripper_body.json"
+calib_gripper_path="${root_dir}/demo/data/calib/d405/gripper_body.json"
 
 # 机械臂所在的坐标系名称
 frame_id="base_link"
@@ -32,6 +32,6 @@ pc_frame_id="d405_depth_optical_frame"
 
 python3 ${root_dir}/examples/common/src/arm_node.py \
     --calib_handeye_path "${calib_handeye_path}" \
-    --gripper_path "${gripper_path}" \
+    --calib_gripper_path "${calib_gripper_path}" \
     --frame_id "${frame_id}" \
     --pc_frame_id "${pc_frame_id}"

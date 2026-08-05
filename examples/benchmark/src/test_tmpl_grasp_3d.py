@@ -542,7 +542,8 @@ def run(T_end_cam: np.ndarray,
 
     while rclpy.ok():
 
-        print(f"\n{GREEN}start loop {RESET}")
+        print()
+        logging.info(f"{GREEN}start loop {RESET}")
 
         ######## 0. 移动到检测位置 ########
         logging.info(f'step [0] , {BLUE}move to detect pose{RESET}')
@@ -645,7 +646,7 @@ if __name__ == '__main__':
     parser.add_argument("--calib_handeye_path", type=str, required=True,
                         help="手眼标定文件的路径, 包含相机与机械臂的位姿关系")
 
-    parser.add_argument("--gripper_path", type=str, required=True,
+    parser.add_argument("--calib_gripper_path", type=str, required=True,
                         help="夹爪标定文件的路径, 包含夹爪的尺寸和位姿信息")
 
     parser.add_argument("--color_img_topic", type=str, required=True,
@@ -672,7 +673,7 @@ if __name__ == '__main__':
 
     cam_params_path = args.cam_params_path
     calib_handeye_path = args.calib_handeye_path
-    gripper_path = args.gripper_path
+    calib_gripper_path = args.calib_gripper_path
 
     color_img_topic = args.color_img_topic
     if color_img_topic is None:
@@ -708,7 +709,7 @@ if __name__ == '__main__':
     print(f'arm index: {BLUE}{arm_index}{RESET}')
     print(f"RGB-D camera parameters file: {BLUE}{cam_params_path}{RESET}")
     print(f"handeye calib file: {BLUE}{calib_handeye_path}{RESET}")
-    print(f"gripper calib file: {BLUE}{gripper_path}{RESET}")
+    print(f"gripper calib file: {BLUE}{calib_gripper_path}{RESET}")
     print(f"color image topic: {BLUE}{color_img_topic}{RESET}")
     print(f"depth image topic: {BLUE}{depth_img_topic}{RESET}")
     print(f'load grasp template from: {BLUE}{tmpl_dir}{RESET}')
@@ -732,15 +733,11 @@ if __name__ == '__main__':
     # end if
 
     # 读取夹爪模型
-    gripper_data_dict = mmengine.load(gripper_path)
-    gripper_width = gripper_data_dict['width']
-    gripper_thickness = gripper_data_dict['thickness']
-    T_cam_gripper = np.array(gripper_data_dict['T_cam_gripper'], dtype=np.float32)
-    gripper_body = GripperBody(width=gripper_width,
-                               thickness=gripper_thickness,
-                               T_cam_gripper=T_cam_gripper)
-    logging.info(f"gripper width: {GREEN}{gripper_body.width}{RESET}, thickness: {GREEN}{gripper_body.thickness}{RESET}")
-    logging.info(f"T_cam_gripper: \n{GREEN}{gripper_body.T_cam_gripper}{RESET}")
+    gripper_body = GripperBody()
+    if gripper_body.read(calib_gripper_path) is False:
+        logging.error(f'load gripper info failed, exiting')
+        exit(1)
+    # end if
     print()
 
     # 读取抓取模板

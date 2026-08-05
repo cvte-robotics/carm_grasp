@@ -30,6 +30,7 @@ import transforms3d
 ######################################################### 全局常量 #########################################################
 
 # 彩色打印定义
+
 RED = '\033[91m'
 """在终端开启红色打印"""
 
@@ -364,6 +365,9 @@ class KeyboardReader:
     # end def __del__
 
     def read_key(self):
+        """
+        非阻塞读取单个按键输入, 如果没有按键输入则返回 None
+        """
         rlist, _, _ = select.select([sys.stdin], [], [], 0)
         return sys.stdin.read(1) if rlist else None
     # end def read_key

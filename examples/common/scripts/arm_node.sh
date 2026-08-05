@@ -21,7 +21,7 @@ arm_index=1
 # calib_handeye_path="${root_dir}/demo/data/calib/g305/calib_handeye.json"
 
 # 夹爪参数文件路径
-# gripper_path="${root_dir}/demo/data/calib/g305/gripper_body.json"
+# calib_gripper_path="${root_dir}/demo/data/calib/g305/gripper_body.json"
 
 # 机械臂所在的坐标系名称
 frame_id="base_link"
@@ -36,6 +36,6 @@ frame_id="base_link"
 python3 ${script_dir}/../src/arm_node.py \
     --arm_index ${arm_index} \
     --calib_handeye_path "${calib_handeye_path}" \
-    --gripper_path "${gripper_path}" \
+    --calib_gripper_path "${calib_gripper_path}" \
     --frame_id "${frame_id}" \
     --pc_frame_id "${pc_frame_id}"

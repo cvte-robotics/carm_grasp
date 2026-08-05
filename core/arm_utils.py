@@ -5,6 +5,7 @@
 import os
 import logging
 import time
+import json
 
 from typing_extensions import List, Tuple, Dict
 
@@ -34,16 +35,16 @@ TH_GRIPPER_HEIGHT = -0.01
 
 class GripperBody:
     """
-    夹爪几何体,使用两个矩形来表示夹爪与环境的接触面.预设条件:     
+    夹爪几何体,使用两个矩形来表示夹爪与环境的接触面.预设条件:
     1) 仅适用于眼在手的场景
     2) 夹爪坐标系的原点位于两片爪尖的几何中心
-    3) 以夹爪张开方向为夹爪坐标系的 X 轴,从左爪指向右爪;    
+    3) 以夹爪张开方向为夹爪坐标系的 X 轴,从左爪指向右爪;
     4) 夹爪坐标系的 Z 轴垂直于夹爪平面,朝向与末端坐标系 Z 轴的夹角近似平行;
     """
 
     def __init__(self,
-                 width: float,
-                 thickness: float,
+                 width: float = 0.015,
+                 thickness: float = 0.005,
                  T_cam_gripper: np.ndarray = np.eye(4)):
         """
         构造函数
@@ -54,27 +55,32 @@ class GripperBody:
         """
 
         self.width = width
+        """夹爪宽度 (单位: m)"""
+
         self.thickness = thickness
-        self.T_cam_gripper = T_cam_gripper  # 夹爪在相机坐标系下的位姿
+        """夹爪厚度 (单位: m)"""
+
+        self.T_cam_gripper = T_cam_gripper
+        """从夹爪坐标系到相机坐标系的位姿变换, 形状为 (4, 4)"""
     # end def __init__
 
     def initialize(self,
-                   corners3d: np.ndarray):
+                   corners_3d: np.ndarray):
         """
         初始化: 计算从夹爪坐标系到相机坐标系的位姿变换
         Args:
-            corners3d (np.ndarray): 夹爪平面的 AprilTag 标签的四个角点的3D坐标,形状为 (4, 3)
+            corners_3d (np.ndarray): 夹爪平面的 AprilTag 标签的四个角点的3D坐标,形状为 (4, 3)
         """
 
-        assert corners3d.shape == (4, 3), "corners3d must have shape (4, 3)"
+        assert corners_3d.shape == (4, 3), "corners_3d must have shape (4, 3)"
 
-        # 坐标系定义, 从 corners3d[0] 指向 corners3d[2] 的方向为 X 轴, 从 corner[3] 指向 corner[1] 的方向为 Y 轴
+        # 坐标系定义, 从 corners_3d[0] 指向 corners_3d[2] 的方向为 X 轴, 从 corner[3] 指向 corner[1] 的方向为 Y 轴
         # Z 轴为平面的法向量,由右手定则确定
-        # 原点为 corners3d[0] 和 corners3d[2] 的中点
+        # 原点为 corners_3d[0] 和 corners_3d[2] 的中点
 
-        center_3d = corners3d.mean(axis=0)  # 更鲁棒的中心
-        edge_x = corners3d[2] - corners3d[0]
-        edge_y = corners3d[1] - corners3d[3]
+        center_3d = corners_3d.mean(axis=0)  # 更鲁棒的中心
+        edge_x = corners_3d[2] - corners_3d[0]
+        edge_y = corners_3d[1] - corners_3d[3]
         if np.linalg.norm(edge_x) < 1e-9 or np.linalg.norm(edge_y) < 1e-9:
             raise ValueError("角点退化,无法建立坐标系")
         # end if
@@ -102,7 +108,7 @@ class GripperBody:
                      dist: float,
                      T_target_cam: np.ndarray = np.eye(4)) -> np.ndarray:
         """
-        用两个空间矩形表示夹爪的位置,计算夹爪的八个角点的3D坐标( 目标坐标系下 )     
+        用两个空间矩形表示夹爪的位置,计算夹爪的八个角点的3D坐标( 目标坐标系下 )
         Args:
             dist (float): 两个夹爪矩形之间的距离 (单位: m)
             T_target_cam (np.ndarray): 从相机坐标系到目标坐标系的变换矩阵, 形状为 (4, 4)
@@ -132,6 +138,79 @@ class GripperBody:
         rects_3d = np.vstack((left_rect_3d, right_rect_3d))       # (8,3)
         return rects_3d
     # end def get_rects_3d
+
+    def read(self,
+             path: str) -> bool:
+        """
+        从文件中加载夹爪几何体
+        Args:
+            path (str): 夹爪几何体文件路径, 文件格式为 json, 包含以下字段: width, thickness, T_cam_gripper
+        Returns:
+            (bool): 如果加载成功返回 True, 否则返回 False
+        """
+
+        if not os.path.exists(path):
+            logging.error(f"gripper file not found: {path}")
+            return False
+        # end if
+
+        try:
+            with open(path, 'r') as f:
+                param = json.load(f)
+            # end with
+        except Exception as e:
+            logging.error(f"Failed to read gripper parameters from {path}: {e}")
+            return False
+        # end try
+
+        if not all(k in param for k in ['width', 'thickness', 'T_cam_gripper']):
+            logging.error(f"gripper file {path} is missing required fields")
+            return False
+        # end if
+
+        self.width = float(param['width'])
+        self.thickness = float(param['thickness'])
+        self.T_cam_gripper = np.array(param['T_cam_gripper'], dtype=np.float32)
+
+        logging.info(f'Gripper width(m): {GREEN}{self.width:.3f}{RESET}, thickness(m): {GREEN}{self.thickness:.3f}{RESET}')
+        logging.info(f'T_cam_gripper:\n{GREEN}{self.T_cam_gripper}{RESET}')
+
+        return True
+    # end def read
+
+    def write(self,
+              path: str) -> bool:
+        """ 
+        将夹爪几何体保存到文件中
+        Args:
+            path (str): 夹爪几何体文件路径, 文件格式为 json, 包含以下字段: width, thickness, T_cam_gripper
+        Returns:
+            (bool): 如果保存成功返回 True, 否则返回 False
+        """
+
+        tmp_dir = os.path.dirname(path)
+        if not os.path.exists(tmp_dir):
+            os.makedirs(tmp_dir, exist_ok=True)
+        # end if
+
+        data = {
+            "width": self.width,
+            "thickness": self.thickness,
+            "T_cam_gripper": self.T_cam_gripper.tolist()
+        }
+
+        try:
+            with open(path, 'w') as f:
+                json.dump(data, f, indent=4)
+            # end with
+        except Exception as e:
+            logging.error(f"Failed to write gripper parameters to {path}: {e}")
+            return False
+        # end try
+
+        return True
+    # end def write
+
 # end class Gripper
 
 

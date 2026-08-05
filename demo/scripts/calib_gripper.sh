@@ -18,11 +18,8 @@ echo
 # RGB-D 相机内参文件路径
 cam_params_path="${root_dir}/demo/data/calib/d405/d405_params.json"
 
-# 机械臂手眼标定结果文件路径
-calib_handeye_path="${root_dir}/demo/data/calib/d405/calib_handeye.json"
-
 # 夹爪参数文件路径( 输入输出 )
-gripper_path="${root_dir}/demo/data/calib/d405/gripper_body.json"
+calib_gripper_path="${root_dir}/demo/data/calib/d405/gripper_body.json"
 
 # 彩色图像话题名称
 color_img_topic="/realsense/d405/color/image_rect_raw"
@@ -30,8 +27,6 @@ color_img_topic="/realsense/d405/color/image_rect_raw"
 # 深度图像话题名称
 depth_img_topic="/realsense/d405/aligned_depth_to_color/image_raw"
 
-# 相机点云所在的坐标系名称
-pc_frame_id="d405_depth_optical_frame"
 
 # 夹爪的宽度和厚度(单位: m), 格式: [width,thickness]
 gripper_size='[0.015,0.005]'  
@@ -42,7 +37,7 @@ gripper_size='[0.015,0.005]'
 python3 ${root_dir}/examples/common/src/calib_gripper.py \
     --cam_params_path "${cam_params_path}" \
     --calib_handeye_path "${calib_handeye_path}" \
-    --gripper_path "${gripper_path}" \
+    --calib_gripper_path "${calib_gripper_path}" \
     --color_img_topic "${color_img_topic}" \
     --depth_img_topic "${depth_img_topic}" \
     --pc_frame_id "${pc_frame_id}" \

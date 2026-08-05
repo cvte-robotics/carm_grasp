@@ -458,7 +458,8 @@ def run(T_end_cam: np.ndarray,
     # end if
 
     while rclpy.ok():
-        print(f"\n{GREEN}start loop {RESET}")
+        print()
+        logging.info(f"{GREEN}start loop {RESET}")
 
         ######## 0. 移动到检测位置 ########
         print()

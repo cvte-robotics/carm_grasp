@@ -99,7 +99,7 @@ if __name__ == '__main__':
 
     # 读取相机参数
     intrinsic, distortion, depth_scale = read_rgbd_params(cam_params_path)
-    if intrinsic is None or distortion is None or depth_scale is None:
+    if intrinsic is None or depth_scale is None:
         logging.error('read camera parameters failed, exiting')
         exit(1)
     # end if

@@ -71,8 +71,8 @@ class Locator:
     """标定板定位器"""
 
     def __init__(self,
-                 intrinsic: np.ndarray,
-                 distortion: np.ndarray,
+                 intrinsic: List[float],
+                 distortion: List[float],
                  calib_board_info: List[float]):
         self.K = np.array([
             [intrinsic[0], 0.0, intrinsic[2]],
@@ -119,7 +119,7 @@ class Locator:
             D=self.D
         )
         if T_cam_board is None:
-            logging.error(f"{RED}Failed to locate calibration board.{RESET}")
+            logging.error(f"{RED}failed to locate calibration board.{RESET}")
             return None
         # end if
 
@@ -175,185 +175,6 @@ def compute_next_pose(T_end_cam: np.ndarray,
 
     return target_T_base_end
 # end def compute_next_pose
-
-
-# def verify(T_end_cam: np.ndarray,
-#            tmpl_T_cam_board: np.ndarray,
-#            locator: Locator,
-#            arm: ArmWrapper,
-#            cam_node: CamNode,
-#            arm_node: TargetArmNode,
-#            refine_num: int,
-#            debug: bool = False) -> bool:
-#     """
-#     验证机械臂是否能够从当前位姿移动到目标位姿, 并在移动过程中进行物体跟踪和位姿细化
-#     Args:
-#         T_end_cam (np.ndarray): 从相机到机械臂末端的变换矩阵, 4*4
-#         tmpl_T_cam_board (np.ndarray): 目标值: 从相机到标定板的变换矩阵, 4*4
-#         locator (Locator): 标定板定位器
-#         arm (ArmWrapper): 机械臂
-#         cam_node (CamNode): 相机节点
-#         arm_node (TargetArmNode): 机械臂目标节点
-#         refine_num (int): 位姿细化次数, 每次细化都会重新定位物体并计算预备位姿
-#         debug (bool): 是否启用调试模式, 启用后会在每个步骤等待用户按键确认, 并显示更多日志信息
-#     Returns:
-#         (bool): 执行结果, False: 任务失败; True: 任务成功
-#     """
-
-#     final_T_end_board = T_end_cam @ tmpl_T_cam_board
-#     ready_T_end_board = final_T_end_board.copy()
-#     ready_T_end_board[2, 3] += 0.02  # 预备位姿比抓取位姿远 2 cm, 避免碰撞
-
-#     T_cam_end = inv_tf(T_end_cam)
-#     tmpl_T_cam_board = T_cam_end @ ready_T_end_board
-
-#     # 计算从 ready 位姿到 target 位姿的增量
-#     delta_T_end = inv_tf(ready_T_end_board) @ final_T_end_board  # 末端坐标系下的位姿增量
-#     logging.info(f'delta_T_end: \n{GREEN}{delta_T_end}{RESET}')
-
-#     show_locate_err = False  # 是否显示定位误差
-
-#     ######## 1. 初次定位标定板 ########
-#     print()
-#     logging.info(f'step [1], {BLUE}locate calibration board{RESET}')
-#     if not wait_key(debug):
-#         return False
-#     # end if
-
-#     cur_T_cam_board = locator.locate_via_ros(cam_node=cam_node)
-#     if cur_T_cam_board is None:
-#         return False
-#     # end if
-
-#     logging.info(f'T_cam_board: \n{GREEN}{cur_T_cam_board}{RESET}')
-
-#     ######## 2. 计算预备位姿 ########
-#     print()
-#     logging.info(f'step [2], {BLUE}compute ready pose{RESET}')
-
-#     cur_T_base_end = arm.get_pose()
-#     target_T_base_end = compute_next_pose(T_end_cam=T_end_cam,
-#                                            tmpl_T_cam_board=tmpl_T_cam_board,
-#                                            cur_T_base_end=cur_T_base_end,
-#                                            cur_T_cam_board=cur_T_cam_board)
-#     logging.info(f'ready T_base_end: \n{GREEN}{target_T_base_end}{RESET}')
-
-#     # 发布将要到达的位姿( 用于可视化 )
-#     arm_node.publish_pose(target_T_base_end)
-
-#     ######## 3. 移动到预备位置 ########
-#     print()
-#     logging.info(f'step [3], {BLUE}move to ready pose{RESET}')
-#     if not wait_key(debug):
-#         return False
-#     # end if
-
-#     is_ok = arm.set_pose(target_T_base_end)
-#     if not is_ok:
-#         logging.error(f"{RED}move arm to ready pose failed.{RESET}")
-#         return False
-#     # end if
-
-#     # 计算定位偏差
-#     if show_locate_err:
-#         cur_T_cam_board = locator.locate_via_ros(cam_node=cam_node)  # 定位标定板
-#         if cur_T_cam_board is None:
-#             return False
-#         # end if
-
-#         pos_err, rot_err = compute_locate_error(tmpl_T_cam_board, cur_T_cam_board)
-#         logging.info(f'locate error at ready pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
-#     # end if
-
-#     ######## 迭代细化预备位姿 ########
-#     refine_cnt = 0
-#     while refine_cnt < refine_num:
-#         refine_cnt += 1
-
-#         ######## 4. 跟踪物体并计算预备位姿 ########
-#         print()
-#         logging.info(f'step [4-{refine_cnt}] , {BLUE}track model{RESET}')
-#         if not wait_key(debug):
-#             return False
-#         # end if
-
-#         cur_T_cam_board = locator.locate_via_ros(cam_node=cam_node)  # 定位标定板
-#         if cur_T_cam_board is None:
-#             return False
-#         # end if
-#         logging.info(f'T_cam_board: \n{GREEN}{cur_T_cam_board}{RESET}')
-
-#         # 计算定位偏差
-#         if show_locate_err:
-#             pos_err, rot_err = compute_locate_error(tmpl_T_cam_board, cur_T_cam_board)
-#             logging.info(f'locate error at ready pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
-#         # end if
-
-#         # 计算预备位姿
-#         cur_T_base_end = arm.get_pose()
-#         target_T_base_end = compute_next_pose(T_end_cam=T_end_cam,
-#                                                tmpl_T_cam_board=tmpl_T_cam_board,
-#                                                cur_T_base_end=cur_T_base_end,
-#                                                cur_T_cam_board=cur_T_cam_board)
-#         logging.info(f'ready T_base_end: \n{GREEN}{target_T_base_end}{RESET}')
-
-#         # 发布将要到达的位姿( 用于可视化 )
-#         arm_node.publish_pose(target_T_base_end)
-
-#         ######## 5. 再次移动到预备位置并计算抓取位姿 ########
-#         print()
-#         logging.info(f'step [5-{refine_cnt}] , {BLUE}move to ready pose again{RESET}')
-#         if not wait_key(debug):
-#             return False
-#         # end if
-
-#         # 移动到预备位置
-#         is_ok = arm.set_pose(target_T_base_end)
-#         if not is_ok:
-#             logging.error(f"{RED}move arm to ready pose failed.{RESET}")
-#             return False
-#         # end if
-
-#         logging.info(f'refine count: {refine_cnt}/{refine_num}')
-#     # end while   停止迭代细化
-
-#     # 计算定位偏差
-#     if show_locate_err and debug:
-#         cur_T_cam_board = locator.locate_via_ros(cam_node=cam_node)  # 定位标定板
-#         if cur_T_cam_board is None:
-#             return False
-#         # end if
-#         logging.info(f'track T_cam_board: \n{GREEN}{cur_T_cam_board}{RESET}')
-
-#         # 计算定位偏差
-#         pos_err, rot_err = compute_locate_error(tmpl_T_cam_board, cur_T_cam_board)
-#         logging.info(f'locate error at ready pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
-#     # end if
-
-#     # 计算最终位姿
-#     cur_T_base_end = arm.get_pose()
-#     target_T_base_end = cur_T_base_end @ delta_T_end
-#     logging.info(f'final T_base_end: \n{GREEN}{target_T_base_end}{RESET}')
-
-#     # 发布将要到达的位姿( 用于可视化 )
-#     arm_node.publish_pose(target_T_base_end)
-
-#     ######## 6. 抵达 ########
-#     print()
-#     logging.info(f'step [6] , {BLUE}move to final pose{RESET}')
-#     if not wait_key(debug):
-#         return False
-#     # end if
-
-#     # 移动到抓取位姿
-#     is_ok = arm.set_pose(target_T_base_end, move_line=True)
-#     if not is_ok:
-#         logging.error(f"{RED}move arm to final pose failed.{RESET}")
-#         return False
-#     # end if
-
-#     return True
-# # end def verify
 
 
 def verify(T_end_cam: np.ndarray,
