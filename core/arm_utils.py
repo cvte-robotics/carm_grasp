@@ -16,7 +16,7 @@ import open3d
 
 # 导入本工程的模块
 from .utils import (
-    GREEN, YELLOW, RESET,
+    PRINT_GREEN, PRINT_YELLOW, PRINT_RESET,
     inv_tf
 )
 from .vision_utils import rgbd_to_point_cloud, depth_to_point_cloud
@@ -172,8 +172,8 @@ class GripperBody:
         self.thickness = float(param['thickness'])
         self.T_cam_gripper = np.array(param['T_cam_gripper'], dtype=np.float32)
 
-        logging.info(f'Gripper width(m): {GREEN}{self.width:.3f}{RESET}, thickness(m): {GREEN}{self.thickness:.3f}{RESET}')
-        logging.info(f'T_cam_gripper:\n{GREEN}{self.T_cam_gripper}{RESET}')
+        logging.info(f'Gripper width(m): {PRINT_GREEN}{self.width:.3f}{PRINT_RESET}, thickness(m): {PRINT_GREEN}{self.thickness:.3f}{PRINT_RESET}')
+        logging.info(f'T_cam_gripper:\n{PRINT_GREEN}{self.T_cam_gripper}{PRINT_RESET}')
 
         return True
     # end def read
@@ -586,9 +586,9 @@ def compute_axis_aligned_pose(T_base_end: np.ndarray,
     cosine = np.dot(target_dir, current_dir)
     cosine = np.clip(cosine, -1.0, 1.0)  # 数值稳定性
     angle = np.arccos(cosine)
-    logging.info(f'compute_axis_aligned_pose, target_dir: {GREEN}{target_dir}{RESET}, '
-                 f'current_dir: {GREEN}{current_dir}{RESET}, '
-                 f'angle: {GREEN}{angle * 180.0 / np.pi:.2f}{RESET} deg')
+    logging.info(f'compute_axis_aligned_pose, target_dir: {PRINT_GREEN}{target_dir}{PRINT_RESET}, '
+                 f'current_dir: {PRINT_GREEN}{current_dir}{PRINT_RESET}, '
+                 f'angle: {PRINT_GREEN}{angle * 180.0 / np.pi:.2f}{PRINT_RESET} deg')
 
     if angle > np.deg2rad(th_angle):  # 夹角过大
         logging.warning(f'angle > {th_angle} deg, skip align')

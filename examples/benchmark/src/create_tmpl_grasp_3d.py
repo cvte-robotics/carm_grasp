@@ -24,7 +24,7 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
     KeyboardReader, read_calib_handeye, read_rgbd_params
 )
 from core.arm_wrapper import ArmWrapper
@@ -89,12 +89,12 @@ if __name__ == '__main__':
     # end if
 
     print()
-    print(f'arm index: {BLUE}{arm_index}{RESET}')
-    print(f"RGB-D camera parameters file: {BLUE}{cam_params_path}{RESET}")
-    print(f"handeye calib file: {BLUE}{calib_handeye_path}{RESET}")
-    print(f"color image topic: {BLUE}{color_img_topic}{RESET}")
-    print(f"depth image topic: {BLUE}{depth_img_topic}{RESET}")
-    print(f'grasp template will be saved to: {BLUE}{tmpl_dir}{RESET}')
+    print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f"RGB-D camera parameters file: {PRINT_BLUE}{cam_params_path}{PRINT_RESET}")
+    print(f"handeye calib file: {PRINT_BLUE}{calib_handeye_path}{PRINT_RESET}")
+    print(f"color image topic: {PRINT_BLUE}{color_img_topic}{PRINT_RESET}")
+    print(f"depth image topic: {PRINT_BLUE}{depth_img_topic}{PRINT_RESET}")
+    print(f'grasp template will be saved to: {PRINT_BLUE}{tmpl_dir}{PRINT_RESET}')
     print()
 
     # 读取相机参数
@@ -122,7 +122,7 @@ if __name__ == '__main__':
     # 创建机械臂对象
     arm = ArmWrapper(arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{RED}failed to connect to arm, exiting{RESET}')   # 红色打印
+        logging.error(f'{PRINT_RED}failed to connect to arm, exiting{PRINT_RESET}')   # 红色打印
         exit(1)
     # end if
 
@@ -138,7 +138,7 @@ if __name__ == '__main__':
     os.makedirs(tmpl_dir, exist_ok=True)
 
     print()
-    print(f'use keyboard to control: \n{BLUE}'
+    print(f'use keyboard to control: \n{PRINT_BLUE}'
           f'  q: 退出程序\n'
           f'  <: 缩小夹爪距离\n'
           f'  >: 放大夹爪距离\n'
@@ -146,7 +146,7 @@ if __name__ == '__main__':
           f'  c: 使相机的 z 轴方向与基座的 -z 轴平行\n'
           f'  g: 保存抓取时的状态\n'
           f'  r: 保存准备阶段的状态\n'
-          f'{RESET}')
+          f'{PRINT_RESET}')
 
     while rclpy.ok():
 
@@ -214,7 +214,7 @@ if __name__ == '__main__':
         if key == 'g':
 
             print()
-            logging.info(f"{GREEN}task: save grasp data {RESET}")
+            logging.info(f"{PRINT_GREEN}task: save grasp data {PRINT_RESET}")
 
             # 获取 RGB-D 图像
             frames = cam_node.get_frames(do_spin_once=True)
@@ -252,7 +252,7 @@ if __name__ == '__main__':
         if key == 'r':
 
             print()
-            logging.info(f"{GREEN}task: save ready data {RESET}")
+            logging.info(f"{PRINT_GREEN}task: save ready data {PRINT_RESET}")
 
             # 获取 RGB-D 图像
             frames = cam_node.get_frames(do_spin_once=True, frames_num=5)

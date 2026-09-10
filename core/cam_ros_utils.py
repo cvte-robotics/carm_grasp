@@ -19,7 +19,7 @@ import sensor_msgs.msg
 
 # 导入本工程的模块
 from .utils import (
-    GREEN, YELLOW, BLUE, RED, RESET
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET
 )
 
 
@@ -85,8 +85,8 @@ class CamNode(Node):
         self.callback_first_time = None  # 首次触发的回调时间, 用于调试
         self.callback_duration = 0.0     # 回调持续时间, 用于调试
 
-        logging.info(f"platform: {GREEN}{platform.machine()}{RESET}")
-        logging.info(f'{GREEN}CamNode initialized.{RESET}')
+        logging.info(f"platform: {PRINT_GREEN}{platform.machine()}{PRINT_RESET}")
+        logging.info(f'{PRINT_GREEN}CamNode initialized.{PRINT_RESET}')
     # end def __init__
 
     def frame_callback(self, *img_msgs: sensor_msgs.msg.Image):
@@ -147,7 +147,7 @@ class CamNode(Node):
             # end if
 
             if time.time() - st > timeout_sec:
-                logging.error(f'{RED}get frame timeout.{RESET}')
+                logging.error(f'{PRINT_RED}get frame timeout.{PRINT_RESET}')
                 break
             # end if
 
@@ -167,7 +167,7 @@ class CamNode(Node):
         self.enable_receive_frame = False
 
         if len(imgs_list) < frames_num:
-            logging.error(f'{RED}not enough frames, got {len(imgs_list)} < {frames_num}.{RESET}')
+            logging.error(f'{PRINT_RED}not enough frames, got {len(imgs_list)} < {frames_num}.{PRINT_RESET}')
             return None
         # end if
 

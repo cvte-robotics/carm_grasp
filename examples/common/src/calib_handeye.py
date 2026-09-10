@@ -24,7 +24,7 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
     read_cam_params, inv_tf
 )
 from core.arm_wrapper import ArmWrapper
@@ -50,7 +50,7 @@ def calib_handeye(arm_pose_dict: Dict[int, np.ndarray],
         """
         求解 AX=XB 问题, 形式如下: 给定两组相同数量位姿 { T01 } 和 { T23 },
         对于任意两对位姿 <T01_i , T23_i> 和 <T01_j , T23_j> 都满足等式: T01_i * T12 * T23_i = T01_j * T12 * T23_j , 
-        即: (T01_j^-1 * T01_i) * T12 = T12 * (T23_i * T23_j^-1), 目标是求解常量 T12
+        即: (T01_j^-1 * T01_i) * T12 = T12 * (T23_j * T23_i^-1), 目标是求解常量 T12
         Args:
             T01s (np.ndarray): 从坐标系 1-->0 的位姿变化矩阵, shape为(N, 4, 4)
             T23s (np.ndarray): 从坐标系 3-->2 的位姿变化矩阵, shape为(N, 4, 4)
@@ -59,13 +59,38 @@ def calib_handeye(arm_pose_dict: Dict[int, np.ndarray],
             T12 (np.ndarray): 从坐标系 2-->1 的变换矩阵, shape为(4, 4), 如果标定失败则返回 None
         """
 
-        R, t = cv2.calibrateHandEye(
-            T01s[:, :3, :3],
-            T01s[:, :3, 3],
-            T23s[:, :3, :3],
-            T23s[:, :3, 3],
-            method=cv2.CALIB_HAND_EYE_PARK  # 这个方法最稳定
-        )
+        if T01s.ndim != 3 or T23s.ndim != 3 \
+                or T01s.shape[1:] != (4, 4) \
+                or T23s.shape[1:] != (4, 4) \
+                or T01s.shape[0] != T23s.shape[0]:
+            logging.error("Invalid hand-eye pose array shapes.")
+            return None
+        # end if
+
+        if not np.all(np.isfinite(T01s)) or not np.all(np.isfinite(T23s)):
+            logging.error("Hand-eye pose arrays contain non-finite values.")
+            return None
+        # end if
+
+        try:
+            R, t = cv2.calibrateHandEye(
+                T01s[:, :3, :3],
+                T01s[:, :3, 3],
+                T23s[:, :3, :3],
+                T23s[:, :3, 3],
+                method=cv2.CALIB_HAND_EYE_PARK  # 采用 Park 方法
+            )
+        except cv2.error as e:
+            logging.error(f"OpenCV hand-eye calibration failed: {e}")
+            return None
+        # end try
+
+        if R is None or t is None \
+                or R.shape != (3, 3) or t.size != 3 \
+                or not np.all(np.isfinite(R)) or not np.all(np.isfinite(t)):
+            logging.error("OpenCV returned an invalid hand-eye calibration result.")
+            return None
+        # end if
 
         T12 = np.eye(4, dtype=np.float64)
         T12[:3, :3] = R
@@ -138,39 +163,44 @@ def calib_handeye(arm_pose_dict: Dict[int, np.ndarray],
             arm_pose_list.append(arm_pose_dict[img_id])
             cam_pose_list.append(cam_pose_dict[img_id])
         else:
-            logging.warning(f"{YELLOW}No camera pose for image {img_id}, skipping.{RESET}")
+            logging.warning(f"{PRINT_YELLOW}No camera pose for image {img_id}, skipping.{PRINT_RESET}")
         # end if
     # end for
 
     if len(arm_pose_list) < 4:
-        logging.error(f"{RED}Not enough valid data for hand-eye calibration. Need at least 4 pairs of poses, but got {len(arm_pose_list)}. Exiting.{RESET}")
+        logging.error(f"{PRINT_RED}Not enough valid data for hand-eye calibration. Need at least 4 pairs of poses, but got {len(arm_pose_list)}. Exiting.{PRINT_RESET}")
         return None
     # end if
 
     if eye_in_hand:
-        logging.info(f"Using {GREEN}{len(arm_pose_list)}{RESET} valid pairs of arm and camera poses for calibration.")
+        logging.info(f"Using {PRINT_GREEN}{len(arm_pose_list)}{PRINT_RESET} valid pairs of arm and camera poses for calibration.")
         T01s = np.array(arm_pose_list)   # T_base_end
         T23s = np.array(cam_pose_list)   # T_cam_board
         T_end_cam = solve_axxb(T01s, T23s)
+        if T_end_cam is None:
+            return None
+        # end if
         err_r, err_p = compute_error(T01s, T23s, T_end_cam)
 
-        logging.info(f"Calibration result (T_end_cam):\n{GREEN}{T_end_cam}{RESET}")
-        logging.info(f"Calibration error: rotation(deg) = {GREEN}{err_r:.4f}{RESET}, translation(mm) = {GREEN}{err_p:.4f}{RESET}")
+        logging.info(f"Calibration result (T_end_cam):\n{PRINT_GREEN}{T_end_cam}{PRINT_RESET}")
+        logging.info(f"Calibration error: rotation(deg) = {PRINT_GREEN}{err_r:.4f}{PRINT_RESET}, translation(mm) = {PRINT_GREEN}{err_p:.4f}{PRINT_RESET}")
 
         return T_end_cam
     else:
 
         T01s = np.zeros((len(arm_pose_list), 4, 4), dtype=np.float64)
-        T23s = np.zeros((len(arm_pose_list), 4, 4), dtype=np.float64)
+        T23s = np.array(cam_pose_list)   # T_cam_board
         for i in range(len(arm_pose_list)):
             T01s[i] = inv_tf(arm_pose_list[i])   # T_end_base
-            T23s[i] = inv_tf(cam_pose_list[i])   # T_board_cam
         # end for
         T_base_cam = solve_axxb(T01s, T23s)
+        if T_base_cam is None:
+            return None
+        # end if
         err_r, err_p = compute_error(T01s, T23s, T_base_cam)
 
-        logging.info(f"Calibration result (T_base_cam):\n{GREEN}{T_base_cam}{RESET}")
-        logging.info(f"Calibration error: rotation(deg) = {GREEN}{err_r:.4f}{RESET}, translation(mm) = {GREEN}{err_p:.4f}{RESET}")
+        logging.info(f"Calibration result (T_base_cam):\n{PRINT_GREEN}{T_base_cam}{PRINT_RESET}")
+        logging.info(f"Calibration error: rotation(deg) = {PRINT_GREEN}{err_r:.4f}{PRINT_RESET}, translation(mm) = {PRINT_GREEN}{err_p:.4f}{PRINT_RESET}")
 
         return T_base_cam
     # end if
@@ -217,10 +247,10 @@ if __name__ == '__main__':
     arm_pose_path = args.arm_pose_path
 
     print()
-    print(f"相机参数文件路径: {BLUE}{cam_param_path}{RESET}")
-    print(f"标定板信息: {BLUE}{calib_board_info}{RESET}")
-    print(f"图像目录: {BLUE}{img_dir}{RESET}")
-    print(f"机械臂末端位姿文件路径: {BLUE}{arm_pose_path}{RESET}")
+    print(f"相机参数文件路径: {PRINT_BLUE}{cam_param_path}{PRINT_RESET}")
+    print(f"标定板信息: {PRINT_BLUE}{calib_board_info}{PRINT_RESET}")
+    print(f"图像目录: {PRINT_BLUE}{img_dir}{PRINT_RESET}")
+    print(f"机械臂末端位姿文件路径: {PRINT_BLUE}{arm_pose_path}{PRINT_RESET}")
     print()
 
     # 读取相机参数
@@ -237,7 +267,7 @@ if __name__ == '__main__':
     # 读取机械臂末端位姿数据
     pose_dict = json.load(open(arm_pose_path, 'r'))
     if len(pose_dict) == 0:
-        logging.error(f"{RED}No arm pose data found in {arm_pose_path}. Exiting.{RESET}")
+        logging.error(f"{PRINT_RED}No arm pose data found in {arm_pose_path}. Exiting.{PRINT_RESET}")
         sys.exit(1)
     # end if
     eye_in_hand = pose_dict.get("eye_in_hand", True)  # 默认值为 True
@@ -263,25 +293,25 @@ if __name__ == '__main__':
     img_path_list = glob.glob(f'{img_dir}/*.png')
     img_path_list.sort()
     if len(img_path_list) == 0:
-        logging.error(f"{RED}No images found in {img_dir}. Exiting.{RESET}")
+        logging.error(f"{PRINT_RED}No images found in {img_dir}. Exiting.{PRINT_RESET}")
         sys.exit(1)
     # end if
 
     for img_path in img_path_list:
         img_name = os.path.basename(img_path)
         img_id = os.path.splitext(img_name)[0]
-        
-        logging.info(f"Processing image: {BLUE}{img_id}{RESET}")
+
+        logging.info(f"Processing image: {PRINT_BLUE}{img_id}{PRINT_RESET}")
 
         if f"{img_id}" not in pose_dict:
-            logging.warning(f"{YELLOW}No arm pose data for image {img_name}, skipping.{RESET}")
+            logging.warning(f"{PRINT_YELLOW}No arm pose data for image {img_name}, skipping.{PRINT_RESET}")
             continue
         # end if
         arm_pose = pose_dict[f"{img_id}"]
 
         img = cv2.imread(img_path, cv2.IMREAD_GRAYSCALE)
         if img is None:
-            logging.warning(f"{YELLOW}Failed to read image {img_name}, skipping.{RESET}")
+            logging.warning(f"{PRINT_YELLOW}Failed to read image {img_name}, skipping.{PRINT_RESET}")
             continue
         # end if
 
@@ -293,15 +323,16 @@ if __name__ == '__main__':
         #     cv2.imshow("tag detection", bgr_img)
         #     cv2.waitKey(500)
         # # end if
-        
+
         cam_pose = apriltag2.locate_calib_board(
             tag2d_list=tag2d_list,
             tag3d_list=tag3d_list,
             K=K,
-            D=D
+            D=D,
+            th_reproj=1.0,
         )
         if cam_pose is None:
-            logging.warning(f"{YELLOW}Failed to locate calibration board in image {img_name}, skipping.{RESET}")
+            logging.warning(f"{PRINT_YELLOW}Failed to locate calibration board in image {img_name}, skipping.{PRINT_RESET}")
             continue
         # end if
 
@@ -314,7 +345,7 @@ if __name__ == '__main__':
     # 执行手眼标定
     T_arm_cam = calib_handeye(arm_pose_dict, cam_pose_dict, eye_in_hand=eye_in_hand)
     if T_arm_cam is None:
-        logging.error(f"{RED}Hand-eye calibration failed. Exiting.{RESET}")
+        logging.error(f"{PRINT_RED}Hand-eye calibration failed. Exiting.{PRINT_RESET}")
         sys.exit(1)
     # end if
 
@@ -344,6 +375,6 @@ if __name__ == '__main__':
         json.dump(result_dict, f, indent=4)
     # end if
 
-    logging.info(f"Result saved to: {GREEN}{save_path}{RESET}")
+    logging.info(f"Result saved to: {PRINT_GREEN}{save_path}{PRINT_RESET}")
 
 # end if __name__ == '__main__':

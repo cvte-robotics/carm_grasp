@@ -19,7 +19,7 @@ from tf2_ros import TransformStamped
 
 # 导入本工程的模块
 from .utils import (
-    GREEN, YELLOW, BLUE, RED, RESET
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET
 )
 from .arm_utils import GripperBody
 
@@ -194,7 +194,7 @@ class ArmNode(Node):
             self.gripper_marker_pub = self.create_publisher(MarkerArray, '/grippers', 1)
         # end if
 
-        logging.info(f'{GREEN}ArmNode initialized {RESET}')
+        logging.info(f'{PRINT_GREEN}ArmNode initialized {PRINT_RESET}')
     # end def __init__
 
     def publish_pose(self,
@@ -298,7 +298,7 @@ class TargetArmNode(Node):
             self.gripper_marker_pub = self.create_publisher(MarkerArray, '/target_grippers', 1)
         # end if
 
-        logging.info(f'{GREEN}TargetArmNode initialized {RESET}')
+        logging.info(f'{PRINT_GREEN}TargetArmNode initialized {PRINT_RESET}')
     # end def __init__
 
     def publish_pose(self,

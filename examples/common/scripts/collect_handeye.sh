@@ -17,18 +17,23 @@ echo
 # 机械臂索引, 用于区分多机械臂系统
 arm_index=0
 
+ip="192.168.123.11"
+
 # 相机图像话题列表
-# img_topic="/realsense/d405/color/image_rect_raw"
-img_topic="/gemini305/color/image_raw"
+img_topic="/realsense/d405/color/image_rect_raw"
+# img_topic="/gemini305/color/image_raw"
 
 
 # 数据保存路径
-data_dir="${root_dir}/data/g305/calib_handeye"
+# data_dir="${root_dir}/data/g305/calib_handeye"
+data_dir="/home/user/File/TmpData/carm_grasp/20260831/calib_handeye"
 
 
 ############################################## 可执行程序 ##############################################
 
 python3 ${script_dir}/../src/collect_handeye.py \
+    --arm_index $arm_index \
+    --ip "${ip}" \
     --img_topic "${img_topic}" \
     --data_dir "${data_dir}" \
     --eye_in_hand 

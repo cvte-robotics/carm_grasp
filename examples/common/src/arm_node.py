@@ -22,7 +22,7 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
     KeyboardReader, read_calib_handeye,
     reset_empty_str
 )
@@ -66,11 +66,11 @@ if __name__ == '__main__':
     pc_frame_id = reset_empty_str(args.pc_frame_id)
 
     print()
-    print(f'arm index: {BLUE}{arm_index}{RESET}')
-    print(f'calib_handeye_path: {BLUE}{calib_handeye_path}{RESET}')
-    print(f'calib_gripper_path: {BLUE}{calib_gripper_path}{RESET}')
-    print(f'frame_id: {BLUE}{frame_id}{RESET}')
-    print(f'pc_frame_id: {BLUE}{pc_frame_id}{RESET}')
+    print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f'calib_handeye_path: {PRINT_BLUE}{calib_handeye_path}{PRINT_RESET}')
+    print(f'calib_gripper_path: {PRINT_BLUE}{calib_gripper_path}{PRINT_RESET}')
+    print(f'frame_id: {PRINT_BLUE}{frame_id}{PRINT_RESET}')
+    print(f'pc_frame_id: {PRINT_BLUE}{pc_frame_id}{PRINT_RESET}')
     print()
 
     # 读取手眼标定矩阵
@@ -93,8 +93,8 @@ if __name__ == '__main__':
         gripper_body = GripperBody(width=gripper_width,
                                    thickness=gripper_thickness,
                                    T_cam_gripper=T_cam_gripper)
-        logging.info(f"gripper width: {GREEN}{gripper_body.width}{RESET}, thickness: {GREEN}{gripper_body.thickness}{RESET}")
-        logging.info(f"T_cam_gripper: \n{GREEN}{gripper_body.T_cam_gripper}{RESET}")
+        logging.info(f"gripper width: {PRINT_GREEN}{gripper_body.width}{PRINT_RESET}, thickness: {PRINT_GREEN}{gripper_body.thickness}{PRINT_RESET}")
+        logging.info(f"T_cam_gripper: \n{PRINT_GREEN}{gripper_body.T_cam_gripper}{PRINT_RESET}")
         print()
     # end if
 
@@ -114,14 +114,14 @@ if __name__ == '__main__':
     keyboard_reader = KeyboardReader()
 
     print()
-    print(f'use keyboard to control: \n{BLUE}'
+    print(f'use keyboard to control: \n{PRINT_BLUE}'
           f'  q: 退出程序\n'
           f'  v: 打印当前机械臂状态\n'
           f'  a: 调整末端,使末端坐标系的 Z 轴指向基座坐标系的 -Z 轴\n'
           f'  c: 调整末端,使相机坐标系的 Z 轴指向下方\n'
           f'  <: 缩小夹爪之间的距离\n'
           f'  >: 放大夹爪之间的距离\n'
-          f'{RESET}')
+          f'{PRINT_RESET}')
 
     while rclpy.ok():
 
@@ -167,9 +167,9 @@ if __name__ == '__main__':
             T_base_end = arm.get_pose()
             gripper_dist = arm.get_gripper_dist()
             pose = arm.matrix_to_array(T_base_end)
-            logging.info(f'current joints: {GREEN}[{", ".join(f"{j:.8f}" for j in joins)}]{RESET}')
-            logging.info(f'current pose: {GREEN}[{", ".join(f"{p:.8f}" for p in pose)}]{RESET}')
-            logging.info(f'current gripper dist: {GREEN}{gripper_dist:.4f}{RESET}')
+            logging.info(f'current joints: {PRINT_GREEN}[{", ".join(f"{j:.8f}" for j in joins)}]{PRINT_RESET}')
+            logging.info(f'current pose: {PRINT_GREEN}[{", ".join(f"{p:.8f}" for p in pose)}]{PRINT_RESET}')
+            logging.info(f'current gripper dist: {PRINT_GREEN}{gripper_dist:.4f}{PRINT_RESET}')
         # end if
 
         # 调整末端,使末端坐标系的 Z 轴指向基座坐标系的 -Z 轴

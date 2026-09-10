@@ -23,8 +23,8 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
-    wait_key
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
+    debug_key
 )
 from core.arm_wrapper import ArmWrapper
 from core.cam_ros_utils import CamNode
@@ -54,7 +54,7 @@ def run_once(save_dir: str,
     first_joints = first_action.get('joints', None)
 
     for action_idx, action_tmpl in enumerate(action_tmpl_list):
-        if not wait_key(debug):
+        if not debug_key(debug):
             return False
         # end if
 
@@ -64,7 +64,7 @@ def run_once(save_dir: str,
         # arm.set_speed_level(100)
         # is_ok = arm.set_joints(first_joints)
         # if not is_ok:
-        #     logging.error(f'{RED}failed to move first joints{RESET}')
+        #     logging.error(f'{PRINT_RED}failed to move first joints{PRINT_RESET}')
         #     is_all_ok = False
         #     break
         # # end if
@@ -78,19 +78,19 @@ def run_once(save_dir: str,
         if joints is not None:
             is_ok = arm.set_joints(joints)
             if not is_ok:
-                logging.error(f'{RED}failed to move joints for action {action_idx}{RESET}')
+                logging.error(f'{PRINT_RED}failed to move joints for action {action_idx}{PRINT_RESET}')
                 is_all_ok = False
                 break
             # end if
         elif T_base_end is not None:
             is_ok = arm.set_pose(T_base_end)
             if not is_ok:
-                logging.error(f'{RED}failed to move to pose for action {action_idx}{RESET}')
+                logging.error(f'{PRINT_RED}failed to move to pose for action {action_idx}{PRINT_RESET}')
                 is_all_ok = False
                 break
             # end if
         else:
-            logging.error(f'{RED}no valid action found in action {action_idx}, quit{RESET}')
+            logging.error(f'{PRINT_RED}no valid action found in action {action_idx}, quit{PRINT_RESET}')
             is_all_ok = False
             break
         # end if
@@ -104,7 +104,7 @@ def run_once(save_dir: str,
         # 获取图像
         frames = cam_node.get_frames()
         if frames is None:
-            logging.error(f'{RED}failed to get frames{RESET}')
+            logging.error(f'{PRINT_RED}failed to get frames{PRINT_RESET}')
             is_all_ok = False
             break
         # end if
@@ -126,7 +126,7 @@ def run_once(save_dir: str,
     # end for
 
     if not is_all_ok:
-        logging.error(f'{RED}data collection failed, exiting ...{RESET}')
+        logging.error(f'{PRINT_RED}data collection failed, exiting ...{PRINT_RESET}')
         return False
     # end if
 
@@ -138,7 +138,7 @@ def run_once(save_dir: str,
         json.dump(pose_dict, f, indent=4)
     # end if
 
-    logging.info(f'{GREEN}data collection completed successfully!{RESET}')
+    logging.info(f'{PRINT_GREEN}data collection completed successfully!{PRINT_RESET}')
 
     return True
 
@@ -153,17 +153,17 @@ def run(data_dir: str,
 
     loop_idx = 0
     while True:
-        print(f"\n{GREEN}start loop {loop_idx}{RESET}")
-        if not wait_key(True):
+        print(f"\n{PRINT_GREEN}start loop {loop_idx}{PRINT_RESET}")
+        if not debug_key(True):
             break
         # end if
 
-        logging.info(f'{GREEN}start executing loop {loop_idx} ...{RESET}')
+        logging.info(f'{PRINT_GREEN}start executing loop {loop_idx} ...{PRINT_RESET}')
 
         save_dir = os.path.join(data_dir, f'{loop_idx:04d}')
         is_ok = run_once(save_dir, action_tmpl_list, arm, cam_node, debug)
         if not is_ok:
-            logging.error(f'{RED}failed to execute loop {loop_idx}, exiting ...{RESET}')
+            logging.error(f'{PRINT_RED}failed to execute loop {loop_idx}, exiting ...{PRINT_RESET}')
             break
         # end if
 
@@ -220,25 +220,25 @@ if __name__ == '__main__':
     debug = args.debug
 
     print()
-    print(f'arm index: {BLUE}{arm_index}{RESET}')
-    print(f'tmpl_dir: {BLUE}{tmpl_dir}{RESET}')
-    print(f"img_topic_list: {BLUE}{img_topic_list}{RESET}")
-    print(f"data_dir: {BLUE}{data_dir}{RESET}")
-    print(f"enable_loop: {BLUE}{enable_loop}{RESET}")
-    print(f"debug: {BLUE}{debug}{RESET}")
+    print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f'tmpl_dir: {PRINT_BLUE}{tmpl_dir}{PRINT_RESET}')
+    print(f"img_topic_list: {PRINT_BLUE}{img_topic_list}{PRINT_RESET}")
+    print(f"data_dir: {PRINT_BLUE}{data_dir}{PRINT_RESET}")
+    print(f"enable_loop: {PRINT_BLUE}{enable_loop}{PRINT_RESET}")
+    print(f"debug: {PRINT_BLUE}{debug}{PRINT_RESET}")
     print()
 
     # 读取模板文件
     action_tmpl_list = read_action_list(tmpl_dir)
     if len(action_tmpl_list) == 0:
-        logging.warning(f'{YELLOW}no valid tmpl found in tmpl_dir: {tmpl_dir}{RESET}')
+        logging.warning(f'{PRINT_YELLOW}no valid tmpl found in tmpl_dir: {tmpl_dir}{PRINT_RESET}')
         exit(1)
     # end if
 
     # 创建机械臂对象
     arm = ArmWrapper(arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{RED}failed to connect to arm, exiting {RESET}')
+        logging.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')
         exit(1)
     # end if
 
@@ -248,7 +248,7 @@ if __name__ == '__main__':
     # # 切换到位置力控制模式, 以便在执行模板时能够适当顺应环境, 避免碰撞
     # is_ok = arm.set_control_mode(ArmWrapper.ControlMode.PF)
     # if not is_ok:
-    #     logging.error(f'{RED}failed to switch to [position force] mode{RESET}')
+    #     logging.error(f'{PRINT_RED}failed to switch to [position force] mode{PRINT_RESET}')
     #     exit(1)
     # # end if
 

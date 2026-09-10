@@ -42,7 +42,7 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
     KeyboardReader, read_cam_params
 )
 from core.arm_wrapper import ArmWrapper
@@ -97,7 +97,7 @@ class Locator:
 
         tag2d_list = self.detector.detect(color_img, -1.0)
         if len(tag2d_list) == 0:
-            logging.warning(f'{YELLOW}no tag detected in the image{RESET}')
+            logging.warning(f'{PRINT_YELLOW}no tag detected in the image{PRINT_RESET}')
             return None
         # end if
 
@@ -109,7 +109,7 @@ class Locator:
         )
 
         if T_cam_board is None:
-            logging.error(f"{RED}failed to locate calibration board.{RESET}")
+            logging.error(f"{PRINT_RED}failed to locate calibration board.{PRINT_RESET}")
             return None
         # end if
 
@@ -163,12 +163,12 @@ if __name__ == '__main__':
     # end if
 
     print()
-    print(f'arm index: {BLUE}{arm_index}{RESET}')
-    print(f"camera parameters file: {BLUE}{cam_params_path}{RESET}")
-    print(f"tag size: {BLUE}{tag_size}{RESET}")
-    print(f"tag id: {BLUE}{tag_id}{RESET}")
-    print(f"color image topic: {BLUE}{color_img_topic}{RESET}")
-    print(f'template will be saved to: {BLUE}{tmpl_dir}{RESET}')
+    print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f"camera parameters file: {PRINT_BLUE}{cam_params_path}{PRINT_RESET}")
+    print(f"tag size: {PRINT_BLUE}{tag_size}{PRINT_RESET}")
+    print(f"tag id: {PRINT_BLUE}{tag_id}{PRINT_RESET}")
+    print(f"color image topic: {PRINT_BLUE}{color_img_topic}{PRINT_RESET}")
+    print(f'template will be saved to: {PRINT_BLUE}{tmpl_dir}{PRINT_RESET}')
     print()
 
     # 读取相机参数
@@ -184,7 +184,7 @@ if __name__ == '__main__':
     # 创建机械臂对象
     arm = ArmWrapper(arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{RED}failed to connect to arm, exiting{RESET}')   # 红色打印
+        logging.error(f'{PRINT_RED}failed to connect to arm, exiting{PRINT_RESET}')   # 红色打印
         exit(1)
     # end if
 
@@ -200,7 +200,7 @@ if __name__ == '__main__':
     os.makedirs(tmpl_dir, exist_ok=True)
 
     print()
-    print(f'use keyboard to control: \n{BLUE}'
+    print(f'use keyboard to control: \n{PRINT_BLUE}'
           f'  q: 退出程序\n'
           f'  <: 缩小夹爪距离\n'
           f'  >: 放大夹爪距离\n'
@@ -208,7 +208,7 @@ if __name__ == '__main__':
           f'  r: 保存参考数据\n'
           f'  t: 保存目标数据\n'
           f'  n: 目标索引+1\n'
-          f'{RESET}')
+          f'{PRINT_RESET}')
 
     target_idx = 0
 
@@ -264,7 +264,7 @@ if __name__ == '__main__':
         if key == 'r':
 
             print()
-            logging.info(f"{GREEN}task: save reference data {RESET}")
+            logging.info(f"{PRINT_GREEN}task: save reference data {PRINT_RESET}")
 
             # 获取 RGB 图像
             frames = cam_node.get_frames(do_spin_once=True)
@@ -308,7 +308,7 @@ if __name__ == '__main__':
         if key == 't':
 
             print()
-            logging.info(f"{GREEN}task: save target data {RESET}")
+            logging.info(f"{PRINT_GREEN}task: save target data {PRINT_RESET}")
 
             # 获取 RGB 图像
             frames = cam_node.get_frames(do_spin_once=True)

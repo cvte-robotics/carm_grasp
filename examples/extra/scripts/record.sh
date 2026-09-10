@@ -18,18 +18,19 @@ echo
 arm_index=0
 
 # 相机内参文件路径
-cam_params_path="${root_dir}/demo/data/calib/g305/cam_params.json"
-# cam_params_path="${root_dir}/data/calib/cam_params.json"
+# cam_params_path="${root_dir}/demo/data/calib/g305/cam_params.json"
+cam_params_path="/home/user/Work/ROS2/data/cam_params.json"  
 
 tag_size=0.0313  # 标签的边长, 单位米
 tag_id=0  # 标签的 ID, 用于区分多标签系统
 
 # 图像话题名称
-color_img_topic="/gemini305/color/image_raw"
-# color_img_topic="/realsense/d405/color/image_rect_raw"
+# color_img_topic="/gemini305/color/image_raw"
+color_img_topic="/realsense/d405/color/image_rect_raw"
 
 # 模板文件的目录
-tmpl_dir="${root_dir}/demo/data/extra/g305" 
+# tmpl_dir="${root_dir}/demo/data/extra/g305" 
+tmpl_dir="${root_dir}/data/extra/d405/right" 
 
 
 ############################################## 可执行程序 ##############################################

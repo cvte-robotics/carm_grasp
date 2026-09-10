@@ -90,6 +90,7 @@ import threading
 from typing_extensions import List, Tuple, Dict
 
 import numpy as np
+import transforms3d
 
 
 # 导入本工程的模块
@@ -99,8 +100,8 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
-    wait_key, reset_empty_str,
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
+    debug_key, get_key,
     read_cam_params, read_calib_handeye, inv_tf
 )
 
@@ -223,7 +224,7 @@ def locate(cam_node: CamNode,
 
     frames = cam_node.get_frames()
     if frames is None:
-        logging.error(f"{RED}get frames failed.{RESET}")
+        logging.error(f"{PRINT_RED}get frames failed.{PRINT_RESET}")
         return None
     # end if
 
@@ -231,6 +232,97 @@ def locate(cam_node: CamNode,
 
     return locator.run(color_img)
 # end def locate
+
+
+def compute_valid_pose(raw_T_base_end: np.ndarray,
+                       arm: ArmWrapper,
+                       length: float,
+                       max_angle: float = 15.0) -> np.ndarray:
+    """
+    计算可以被逆解的末端位姿,当 raw_T_base_end 逆解失败时,
+    计算批量候选末端位姿( 无论怎么旋转,末端探针的的顶点在基座坐标系下的坐标保持不变 ),
+    并选择与原始位姿最接近的候选位姿作为最终结果
+    Args:
+        raw_T_base_end (np.ndarray): 原始位姿, 4*4
+        arm (ArmWrapper): 机械臂对象
+        length (float): 末端探针长度(从末端沿 Z 轴的偏移量), 探针顶点在末端坐标系下的坐标为 [0,0,length], 单位米
+        max_angle (float): 候选位姿的 Z 轴与原始位姿 Z 轴的最大夹角, 单位: deg
+    Returns:
+        (np.ndarray): 计算得到的机械臂位姿 T_base_end
+    """
+
+    try:
+        max_angle = float(max_angle)
+    except (TypeError, ValueError):
+        logging.error('max_angle must be a finite non-negative number.')
+        return None
+    # end try
+
+    if not np.isfinite(max_angle) or max_angle < 0.0:
+        logging.error('max_angle must be a finite non-negative number.')
+        return None
+    # end if
+
+    joints_list = arm.inverse_kinematics([raw_T_base_end])
+    if len(joints_list[0]) > 0:   # 可以逆解
+        return raw_T_base_end
+    # end if
+
+    # 旋转中心为末端探针顶点
+    T0 = np.eye(4, dtype=np.float32)
+    T0[2, 3] = length
+
+    # 计算候选位姿增量列表 new_T_base_end = raw_T_base_end @ delta_T
+    delta_T_list = []
+    angle_step = 5.0
+    if max_angle == 0.0:
+        angle_list = np.array([0.0])
+    else:
+        angle_steps = int(np.ceil(max_angle / angle_step))
+        angle_list = np.linspace(-max_angle,
+                                 max_angle,
+                                 2 * angle_steps + 1)
+    # end if
+    for angle in angle_list:
+        for axis_angle in np.arange(-np.pi, np.pi, np.pi / 4):
+            axis = np.array([np.cos(axis_angle), np.sin(axis_angle), 0], dtype=np.float32)
+            Rxy = transforms3d.axangles.axangle2mat(axis, np.deg2rad(angle))
+            for angle_z in np.arange(-np.pi, np.pi, np.pi / 4):
+                Rz = transforms3d.axangles.axangle2mat(np.array([0, 0, 1], dtype=np.float32), angle_z)
+                T1 = np.eye(4, dtype=np.float32)
+                T1[:3, :3] = Rxy @ Rz
+                delta_T = T0 @ T1 @ inv_tf(T0)
+                delta_T_list.append(delta_T)
+            # end for angle_z
+        # end for axis_angle
+    # end for angle
+
+    # 计算候选位姿列表
+    T_base_end_list = [raw_T_base_end @ delta_T for delta_T in delta_T_list]
+
+    # 计算候选位姿的逆解
+    joints_list = arm.inverse_kinematics(T_base_end_list)
+
+    # 选择与原始旋转最接近的候选位姿
+    best_T_base_end = None
+    min_angle_diff = float('inf')
+    raw_R = raw_T_base_end[:3, :3]
+    for T_base_end, joints in zip(T_base_end_list, joints_list):
+        if len(joints) == 0:
+            continue
+        # end if
+        R = T_base_end[:3, :3]
+        delta_R = R.T @ raw_R
+        angle_diff = transforms3d.axangles.mat2axangle(delta_R)[1]  # 旋转角度
+        if angle_diff < min_angle_diff:
+            min_angle_diff = angle_diff
+            best_T_base_end = T_base_end
+        # end if
+    # end for
+
+    return best_T_base_end
+
+# end def compute_valid_pose
 
 
 def execute(T_end_cam: np.ndarray,
@@ -259,11 +351,11 @@ def execute(T_end_cam: np.ndarray,
     reference_T_cam_tag = tmpl_dict['reference_T_cam_tag']
     delta_T_end_list = tmpl_dict['delta_T_end_list']
 
-    final_T_end = np.eye(4, dtype=np.float32)
-    final_T_end[2, 3] = 0.005  # 沿着末端 Z 轴方向移动 5mm
+    first_T_end = np.eye(4, dtype=np.float32)
+    first_T_end[2, 3] = -0.03
 
-    inv_T_end = np.eye(4, dtype=np.float32)
-    inv_T_end[2, 3] = -0.03
+    second_T_end = np.eye(4, dtype=np.float32)
+    second_T_end[2, 3] = 0.003
 
     max_refine_cnt = 2  # 最大细化次数
 
@@ -271,8 +363,8 @@ def execute(T_end_cam: np.ndarray,
 
     ######## 1. 定位物体 ########
     print()
-    logging.info(f'step [1], {BLUE}locate tag{RESET}')
-    if not wait_key(debug):
+    logging.info(f'step [1], {PRINT_BLUE}locate tag{PRINT_RESET}')
+    if not debug_key(debug):
         return False
     # end if
 
@@ -283,31 +375,31 @@ def execute(T_end_cam: np.ndarray,
         return False
     # end if
 
-    logging.info(f'[1] T_cam_tag: \n{GREEN}{cur_T_cam_tag}{RESET}')
+    logging.info(f'[1] T_cam_tag: \n{PRINT_GREEN}{cur_T_cam_tag}{PRINT_RESET}')
 
     ######## 2. 计算参考位姿 ########
     print()
-    logging.info(f'step [2], {BLUE}compute reference pose{RESET}')
+    logging.info(f'step [2], {PRINT_BLUE}compute reference pose{PRINT_RESET}')
 
     target_T_base_end = compute_next_pose(T_end_cam=T_end_cam,
                                           reference_T_cam_tag=reference_T_cam_tag,
                                           cur_T_base_end=arm.get_pose(),
                                           cur_T_cam_tag=cur_T_cam_tag)
-    logging.info(f'[2] reference T_base_end: \n{GREEN}{target_T_base_end}{RESET}')
+    logging.info(f'[2] reference T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
 
     # 发布将要到达的位姿( 用于可视化 )
     arm_node.publish_pose(target_T_base_end)
 
     ######## 3. 移动到参考位置 ########
     print()
-    logging.info(f'step [3], {BLUE}move to reference pose{RESET}')
-    if not wait_key(debug):
+    logging.info(f'step [3], {PRINT_BLUE}move to reference pose{PRINT_RESET}')
+    if not debug_key(debug):
         return False
     # end if
 
     is_ok = arm.set_pose(target_T_base_end)
     if not is_ok:
-        logging.error(f"{RED}move arm to reference pose failed. try next label.{RESET}")
+        logging.error(f"{PRINT_RED}move arm to reference pose failed. try next label.{PRINT_RESET}")
         return False
     # end if
 
@@ -317,7 +409,7 @@ def execute(T_end_cam: np.ndarray,
                                locator=locator,
                                debug_level=debug_level)
         if cur_T_cam_tag is None:
-            logging.error(f"{RED}locate tag failed at reference pose.{RESET}")
+            logging.error(f"{PRINT_RED}locate tag failed at reference pose.{PRINT_RESET}")
             return False
         # end if
 
@@ -332,8 +424,8 @@ def execute(T_end_cam: np.ndarray,
 
         ######## 4. 定位物体并计算参考位姿 ########
         print()
-        logging.info(f'step [4-{refine_cnt}] , {BLUE}locate tag{RESET}')
-        if not wait_key(debug):
+        logging.info(f'step [4-{refine_cnt}] , {PRINT_BLUE}locate tag{PRINT_RESET}')
+        if not debug_key(debug):
             return False
         # end if
 
@@ -341,10 +433,10 @@ def execute(T_end_cam: np.ndarray,
                                locator=locator,
                                debug_level=debug_level)
         if cur_T_cam_tag is None:
-            logging.error(f"{RED}locate tag failed at reference pose.{RESET}")
+            logging.error(f"{PRINT_RED}locate tag failed at reference pose.{PRINT_RESET}")
             return False
         # end if
-        logging.info(f'[4-{refine_cnt}] T_cam_tag: \n{GREEN}{cur_T_cam_tag}{RESET}')
+        logging.info(f'[4-{refine_cnt}] T_cam_tag: \n{PRINT_GREEN}{cur_T_cam_tag}{PRINT_RESET}')
 
         # 计算定位偏差
         if show_locate_err:
@@ -357,22 +449,22 @@ def execute(T_end_cam: np.ndarray,
                                               reference_T_cam_tag=reference_T_cam_tag,
                                               cur_T_base_end=arm.get_pose(),
                                               cur_T_cam_tag=cur_T_cam_tag)
-        logging.info(f'[4-{refine_cnt}] reference T_base_end: \n{GREEN}{target_T_base_end}{RESET}')
+        logging.info(f'[4-{refine_cnt}] reference T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
 
         # 发布将要到达的位姿( 用于可视化 )
         arm_node.publish_pose(target_T_base_end)
 
         ######## 5. 再次移动到参考位置并计算目标位姿 ########
         print()
-        logging.info(f'step [5-{refine_cnt}] , {BLUE}move to reference pose again{RESET}')
-        if not wait_key(debug):
+        logging.info(f'step [5-{refine_cnt}] , {PRINT_BLUE}move to reference pose again{PRINT_RESET}')
+        if not debug_key(debug):
             return False
         # end if
 
         # 移动到参考位置
         is_ok = arm.set_pose(target_T_base_end)
         if not is_ok:
-            logging.error(f"{RED}move arm to reference pose failed. try next label.{RESET}")
+            logging.error(f"{PRINT_RED}move arm to reference pose failed. try next label.{PRINT_RESET}")
             return False
         # end if
     # end while
@@ -389,7 +481,7 @@ def execute(T_end_cam: np.ndarray,
             logging.error('locate tag failed.')
             return False
         # end if
-        logging.info(f'T_cam_tag: \n{GREEN}{cur_T_cam_tag}{RESET}')
+        logging.info(f'T_cam_tag: \n{PRINT_GREEN}{cur_T_cam_tag}{PRINT_RESET}')
 
         # 计算定位偏差
         pos_err, rot_err = compute_locate_error(reference_T_cam_tag, cur_T_cam_tag)
@@ -400,39 +492,49 @@ def execute(T_end_cam: np.ndarray,
     for idx, delta_T_end in enumerate(delta_T_end_list):
 
         # 计算目标位姿
-        target_T_base_end = cur_T_base_end @ delta_T_end
-        logging.info(f'[5-{idx}] target T_base_end: \n{GREEN}{target_T_base_end}{RESET}')
+        base_T_base_end = cur_T_base_end @ delta_T_end
+        logging.info(f'[6-{idx}] target T_base_end: \n{PRINT_GREEN}{base_T_base_end}{PRINT_RESET}')
+
+        first_T_base_end = base_T_base_end @ first_T_end
+        second_T_base_end = base_T_base_end @ second_T_end
+
+        first_T_base_end = compute_valid_pose(raw_T_base_end=first_T_base_end,
+                                              arm=arm,
+                                              length=0.15,
+                                              max_angle=15.0)
+
+        second_T_base_end = compute_valid_pose(raw_T_base_end=second_T_base_end,
+                                               arm=arm,
+                                               length=0.15,
+                                               max_angle=15.0)
 
         # 发布将要到达的位姿( 用于可视化 )
-        arm_node.publish_pose(target_T_base_end)
+        arm_node.publish_pose(first_T_base_end)
 
-        ######## 6. 目标 ########
         print()
-        logging.info(f'step [6-{idx}] , {BLUE}move to target pose{RESET}')
-        if not wait_key(debug):
+        logging.info(f'step [6] tmpl [{idx}], {PRINT_BLUE}move to target pose{PRINT_RESET}')
+        if not debug_key(debug):
             return False
         # end if
 
         # 移动到目标位姿
-        is_ok = arm.set_pose(target_T_base_end, move_line=True)
+        is_ok = arm.set_pose(first_T_base_end, move_line=False)
         if not is_ok:
-            logging.error(f"{RED}move arm to target pose failed. try next label.{RESET}")
+            logging.error(f"{PRINT_RED}move arm to target pose failed.{PRINT_RESET}")
             return False
         # end if
 
         # 往前戳一点,使夹爪碰到物体
-        target_T_base_end = target_T_base_end @ final_T_end
-        is_ok = arm.set_pose(target_T_base_end, move_line=True)
+        is_ok = arm.set_pose(second_T_base_end, move_line=True)
         if not is_ok:
-            logging.error(f"{RED}move arm to target pose failed. try next label.{RESET}")
+            logging.error(f"{PRINT_RED}move arm to target pose failed.{PRINT_RESET}")
             return False
         # end if
 
         # 回到目标位姿
-        target_T_base_end = cur_T_base_end @ delta_T_end @ inv_T_end
-        is_ok = arm.set_pose(target_T_base_end, move_line=True)
+        is_ok = arm.set_pose(first_T_base_end, move_line=False)
         if not is_ok:
-            logging.error(f"{RED}move arm to target pose failed. try next label.{RESET}")
+            logging.error(f"{PRINT_RED}move arm to target pose failed.{PRINT_RESET}")
             return False
         # end if
     # end for
@@ -443,7 +545,6 @@ def execute(T_end_cam: np.ndarray,
 
 def run(T_end_cam: np.ndarray,
         tmpl_dict: Dict,
-        detect_T_base_end: np.ndarray,
         arm: ArmWrapper,
         cam_node: CamNode,
         arm_node: TargetArmNode,
@@ -459,20 +560,52 @@ def run(T_end_cam: np.ndarray,
 
     while rclpy.ok():
 
-        print(f"\n{GREEN}start loop {RESET}")
+        print()
+        logging.info(f"{PRINT_GREEN}new loop {PRINT_RESET}")
 
-        ######## 0. 移动到检测位置 ########
-        logging.info(f'step [0] , {BLUE}move to detect pose{RESET}')
-        if not wait_key(True):
+        ######## 0. 拖动到检测位置 ########
+        logging.info(f'step [0] , {PRINT_BLUE}drag arm to random detect pose{PRINT_RESET}')
+        if not debug_key(True):
             break
         # end if
 
-        logging.info(f"{GREEN}try move arm to detect pose...{RESET}")
-        is_ok = arm.set_pose(detect_T_base_end)
+        is_ok = arm.set_control_mode(ArmWrapper.ControlMode.POSITION)
         if not is_ok:
-            logging.error(f"{RED}move arm to detect pose failed, try again.{RESET}")
+            logging.error(f"{PRINT_RED}set control mode failed.{PRINT_RESET}")
             break
         # end if
+        is_position_mode = True
+
+        while rclpy.ok():
+            logging.info(f'press {PRINT_BLUE}[p]{PRINT_RESET} to switch to position mode, '
+                         f'{PRINT_BLUE}[t]{PRINT_RESET} to switch to teach mode, '
+                         f'{PRINT_BLUE}[q]{PRINT_RESET} to quit.')
+            key = get_key()
+            if key == 'p':
+                is_ok = arm.set_control_mode(ArmWrapper.ControlMode.POSITION)
+                if not is_ok:
+                    logging.error(f"{PRINT_RED}set control mode failed.{PRINT_RESET}")
+                    break
+                # end if
+                is_position_mode = True
+            elif key == 't':
+                is_ok = arm.set_control_mode(ArmWrapper.ControlMode.TEACH)
+                if not is_ok:
+                    logging.error(f"{PRINT_RED}set control mode failed.{PRINT_RESET}")
+                    break
+                # end if
+                is_position_mode = False
+            elif key == 'q':
+                if not is_position_mode:
+                    is_ok = arm.set_control_mode(ArmWrapper.ControlMode.POSITION)
+                    if not is_ok:
+                        logging.error(f"{PRINT_RED}set control mode failed.{PRINT_RESET}")
+                        break
+                    # end if
+                # end if
+                break
+            # end if
+        # end while
 
         is_ok = execute(T_end_cam=T_end_cam,
                         tmpl_dict=tmpl_dict,
@@ -484,20 +617,17 @@ def run(T_end_cam: np.ndarray,
                         debug=debug)
 
         if not is_ok:
-            logging.error(f"{RED}target failed at current loop.{RESET}")
+            logging.error(f"{PRINT_RED}target failed at current loop.{PRINT_RESET}")
             break
         # end if
 
     # end while
 
-    # 机械臂回到零点
-    arm.set_joints(arm.init_joints)
-
     # 通知主线程停止 spin 循环
     if stop_event is not None:
         stop_event.set()
 
-    logging.info('run finished.')
+    logging.info('run loop finished.')
 
 # end def run
 
@@ -530,9 +660,6 @@ if __name__ == '__main__':
     parser.add_argument("--tmpl_dir", type=str, required=True,
                         help="模板文件的目录")
 
-    parser.add_argument("--detect_pose", type=str, required=True,
-                        help="检测状态下的末端位姿, 格式[tx,ty,tz,qx,qy,qz,qw], 其中 t 是位移, q 是旋转四元数")
-
     parser.add_argument("--debug", action='store_true',
                         help="是否开启调试模式")
 
@@ -557,9 +684,6 @@ if __name__ == '__main__':
         sys.exit(-1)
     # end if
 
-    detect_pose = json.loads(args.detect_pose)
-    detect_T_base_end = ArmWrapper.array_to_matrix(detect_pose)
-
     debug = args.debug
     debug_level = 0
     if debug is True:
@@ -567,16 +691,15 @@ if __name__ == '__main__':
     # end if
 
     print()
-    print(f'arm index: {BLUE}{arm_index}{RESET}')
-    print(f"camera parameters file: {BLUE}{cam_params_path}{RESET}")
-    print(f"handeye calib file: {BLUE}{calib_handeye_path}{RESET}")
-    print(f"tag size: {BLUE}{tag_size}{RESET}")
-    print(f"tag id: {BLUE}{tag_id}{RESET}")
-    print(f"color image topic: {BLUE}{color_img_topic}{RESET}")
-    print(f'load target template from: {BLUE}{tmpl_dir}{RESET}')
-    print(f'detect pose: {BLUE}{detect_pose}{RESET}')
-    print(f'enable debug mode: {BLUE}{debug}{RESET}')
-    print(f'debug level: {BLUE}{debug_level}{RESET}')
+    print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f"camera parameters file: {PRINT_BLUE}{cam_params_path}{PRINT_RESET}")
+    print(f"handeye calib file: {PRINT_BLUE}{calib_handeye_path}{PRINT_RESET}")
+    print(f"tag size: {PRINT_BLUE}{tag_size}{PRINT_RESET}")
+    print(f"tag id: {PRINT_BLUE}{tag_id}{PRINT_RESET}")
+    print(f"color image topic: {PRINT_BLUE}{color_img_topic}{PRINT_RESET}")
+    print(f'load target template from: {PRINT_BLUE}{tmpl_dir}{PRINT_RESET}')
+    print(f'enable debug mode: {PRINT_BLUE}{debug}{PRINT_RESET}')
+    print(f'debug level: {PRINT_BLUE}{debug_level}{PRINT_RESET}')
     print()
 
     # 读取相机参数
@@ -603,7 +726,7 @@ if __name__ == '__main__':
     # 创建机械臂对象
     arm = ArmWrapper(arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{RED}failed to connect to arm, exiting{RESET}')   # 红色打印
+        logging.error(f'{PRINT_RED}failed to connect to arm, exiting{PRINT_RESET}')   # 红色打印
         sys.exit(-1)
     # end if
 
@@ -636,7 +759,6 @@ if __name__ == '__main__':
     thd_run = threading.Thread(target=run,
                                args=(T_end_cam,
                                      tmpl_dict,
-                                     detect_T_base_end,
                                      arm,
                                      cam_node,
                                      arm_node,
@@ -651,47 +773,31 @@ if __name__ == '__main__':
         # 使用 spin_once 循环代替 rclpy.spin, 以便周期性检查子线程是否结束
         while rclpy.ok() and not stop_event.is_set():
             rclpy.spin_once(cam_node, timeout_sec=0.1)
+            time.sleep(0.03)  # 避免 CPU 占用过高
         # end while
 
     except KeyboardInterrupt:
         logging.warning('interrupted by user (Ctrl+C)')
     finally:
-        logging.info('shutting down...')
+        logging.info('shutting down ...')
 
-        # 1. 机械臂回到初始位置
-        try:
-            arm.set_joints(arm.init_joints)
-        except Exception as e:
-            logging.warning(f'arm set_joints to init failed: {e}')
-
-        # 2. 等待目标子线程结束
+        # 等待目标子线程结束
         thd_run.join(timeout=10.0)
         if thd_run.is_alive():
             logging.warning('run thread still alive after timeout, force proceeding.')
 
-        # 3. 恢复机械臂速度等级并断开连接( 从 __del__ 提前到显式调用, 确保确定性清理 )
-        try:
-            arm.set_speed_level(arm.init_speed_level)
-        except Exception:
-            pass
-        try:
-            arm.arm.disconnect()
-            logging.info('Arm disconnected.')
-        except Exception:
-            pass
-
-        # 4. 销毁 ROS2 节点
+        # 销毁 ROS2 节点
         cam_node.destroy_node()
         arm_node.destroy_node()
 
-        # 5. 关闭 rclpy( 加保护避免 SIGINT handler 已抢先 shutdown 导致重复调用报错 )
+        # 关闭 rclpy( 加保护避免 SIGINT handler 已抢先 shutdown 导致重复调用报错 )
         try:
             if rclpy.ok():
                 rclpy.shutdown()
         except Exception:
             pass
 
-        logging.info('shutdown complete.')
+        logging.info(f'{PRINT_YELLOW}shutdown complete.{PRINT_RESET}')
 
     # end try
 

@@ -21,7 +21,7 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
 )
 from core.arm_wrapper import ArmWrapper
 from core.arm_utils import compute_axis_aligned_pose
@@ -56,12 +56,12 @@ def save_action(arm: ArmWrapper,
         'gripper_dist': gripper_dist
     }
 
-    logging.info(f'joints: {GREEN}{joints}{RESET} ...')
+    logging.info(f'joints: {PRINT_GREEN}{joints}{PRINT_RESET} ...')
 
     # 保存模板数据
     with open(file_path, 'w') as f:
         json.dump(data_dict, f, indent=4)
-    logging.info(f'saved action to: {GREEN}{file_path}{RESET}')
+    logging.info(f'saved action to: {PRINT_GREEN}{file_path}{PRINT_RESET}')
 # end def save_action
 
 
@@ -76,7 +76,7 @@ def load_action(file_path: str) -> Tuple[np.ndarray, List[float], float]:
     """
 
     if not os.path.exists(file_path):
-        logging.warning(f'{YELLOW}action tmpl file not found: {file_path}{RESET}')
+        logging.warning(f'{PRINT_YELLOW}action tmpl file not found: {file_path}{PRINT_RESET}')
         return None, None, None
     # end if
 
@@ -84,12 +84,12 @@ def load_action(file_path: str) -> Tuple[np.ndarray, List[float], float]:
         with open(file_path, 'r') as f:
             data_dict = json.load(f)
     except Exception as e:
-        logging.warning(f'{YELLOW}failed to load action from file: {file_path}, error: {e}{RESET}')
+        logging.warning(f'{PRINT_YELLOW}failed to load action from file: {file_path}, error: {e}{PRINT_RESET}')
         return None, None, None
     # end try
 
     if 'T_base_end' not in data_dict or 'joints' not in data_dict or 'gripper_dist' not in data_dict:
-        logging.error(f"{RED}invalid action tmpl file: {file_path}, missing required fields 'T_base_end'/'joints'/'gripper_dist'{RESET}")
+        logging.error(f"{PRINT_RED}invalid action tmpl file: {file_path}, missing required fields 'T_base_end'/'joints'/'gripper_dist'{PRINT_RESET}")
         return None, None, None
     # end if
 
@@ -125,8 +125,8 @@ if __name__ == '__main__':
     # end if
 
     print()
-    print(f'arm index: {BLUE}{arm_index}{RESET}')
-    print(f'action template will be saved to: {GREEN}{tmpl_dir}{RESET}')
+    print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f'action template will be saved to: {PRINT_GREEN}{tmpl_dir}{PRINT_RESET}')
     print()
 
     # 创建模板文件夹
@@ -136,14 +136,14 @@ if __name__ == '__main__':
     # 创建机械臂对象
     arm = ArmWrapper(arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{RED}failed to connect to arm, exiting {RESET}')
+        logging.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')
         exit(1)
     # end if
     # arm.set_speed_level(10)
 
     # 主循环
     print()
-    logging.info(f'use keyboard to control: \n{BLUE}'
+    logging.info(f'use keyboard to control: \n{PRINT_BLUE}'
                  f'  q: 退出 \n'
                  f'  z: 位置控制模式 \n'
                  f'  x: 拖动模式 \n'
@@ -152,7 +152,7 @@ if __name__ == '__main__':
                  f'  <: 转到上一个模板 \n'
                  f'  e: 执行当前模板 \n'
                  f'  s: 保存当前模板 \n'
-                 f'  d: 删除当前模板 \n{RESET}')
+                 f'  d: 删除当前模板 \n{PRINT_RESET}')
 
     current_tmpl_idx = 0
     while True:
@@ -166,30 +166,30 @@ if __name__ == '__main__':
         logging.info(f'you pressed: [{key}]')
 
         if key == 'q':
-            logging.info(f'{BLUE}exit program ...{RESET}')
+            logging.info(f'{PRINT_BLUE}exit program ...{PRINT_RESET}')
             break
         # end if
 
         if key == 'z':
-            logging.info(f'{BLUE}切换到位置控制模式 ...{RESET}')
+            logging.info(f'{PRINT_BLUE}切换到位置控制模式 ...{PRINT_RESET}')
             is_ok = arm.set_control_mode(ArmWrapper.ControlMode.POSITION)
             if not is_ok:
-                logging.warning(f'{YELLOW}切换到位置控制模式失败{RESET}')
+                logging.warning(f'{PRINT_YELLOW}切换到位置控制模式失败{PRINT_RESET}')
             # end if
             print()
         # end if
 
         if key == 'x':
-            logging.info(f'{BLUE}切换到拖动模式 ...{RESET}')
+            logging.info(f'{PRINT_BLUE}切换到拖动模式 ...{PRINT_RESET}')
             is_ok = arm.set_control_mode(ArmWrapper.ControlMode.TEACH)
             if not is_ok:
-                logging.warning(f'{YELLOW}切换到拖动模式失败{RESET}')
+                logging.warning(f'{PRINT_YELLOW}切换到拖动模式失败{PRINT_RESET}')
             # end if
             print()
         # end if
 
         if key == 'a':
-            logging.info(f'{BLUE}开始对齐 arm_end z 轴到 arm_base -z 轴 ...{RESET}')
+            logging.info(f'{PRINT_BLUE}开始对齐 arm_end z 轴到 arm_base -z 轴 ...{PRINT_RESET}')
 
             T_base_end = arm.get_pose()
             target_T_base_end = compute_axis_aligned_pose(T_base_end, base_axis_idx=-3, obj_axis_idx=3)
@@ -209,38 +209,38 @@ if __name__ == '__main__':
 
         if key == '.':   # 注意: 键盘上是 > 键, 但是输入时是 . 键
             if not os.path.exists(file_path):
-                logging.warning(f'{YELLOW}当前模板未找到, idx: [{current_tmpl_idx}], 无法转到下一个模板{RESET}')
+                logging.warning(f'{PRINT_YELLOW}当前模板未找到, idx: [{current_tmpl_idx}], 无法转到下一个模板{PRINT_RESET}')
                 continue
             # end if
 
             current_tmpl_idx += 1
-            logging.info(f'{BLUE}转到下一个模板, idx: [{current_tmpl_idx}]{RESET}')
+            logging.info(f'{PRINT_BLUE}转到下一个模板, idx: [{current_tmpl_idx}]{PRINT_RESET}')
         # end if
 
         if key == ',':   # 注意: 键盘上是 < 键, 但是输入时是 , 键
             if current_tmpl_idx == 0:
-                logging.warning(f'{YELLOW}已经是第一个模板, 无法返回{RESET}')
+                logging.warning(f'{PRINT_YELLOW}已经是第一个模板, 无法返回{PRINT_RESET}')
                 continue
             # end if
 
             current_tmpl_idx -= 1
-            logging.info(f'{BLUE}转到上一个模板, idx: [{current_tmpl_idx}]{RESET}')
+            logging.info(f'{PRINT_BLUE}转到上一个模板, idx: [{current_tmpl_idx}]{PRINT_RESET}')
         # end if
 
         if key == 'e':
-            logging.info(f'{BLUE}执行当前模板, idx: [{current_tmpl_idx}]{RESET}')
+            logging.info(f'{PRINT_BLUE}执行当前模板, idx: [{current_tmpl_idx}]{PRINT_RESET}')
 
             if not os.path.exists(file_path):
-                logging.warning(f'{YELLOW}当前模板未找到, idx: [{current_tmpl_idx}]{RESET}')
+                logging.warning(f'{PRINT_YELLOW}当前模板未找到, idx: [{current_tmpl_idx}]{PRINT_RESET}')
                 continue
             # end if
 
             T_base_end, joints, gripper_dist = load_action(file_path)
 
-            logging.info(f'尝试执行当前模板, idx: [{current_tmpl_idx}] ...{RESET}')
+            logging.info(f'尝试执行当前模板, idx: [{current_tmpl_idx}] ...{PRINT_RESET}')
             is_ok = arm.set_joints(joints)
             if not is_ok:
-                logging.warning(f'{YELLOW}移动到模板关节位置失败{RESET}')
+                logging.warning(f'{PRINT_YELLOW}移动到模板关节位置失败{PRINT_RESET}')
                 continue
             # end if
 
@@ -248,33 +248,33 @@ if __name__ == '__main__':
 
             is_ok = arm.set_control_mode(ArmWrapper.ControlMode.POSITION)
             if not is_ok:
-                logging.warning(f'{YELLOW}切换到位置控制模式失败{RESET}')
+                logging.warning(f'{PRINT_YELLOW}切换到位置控制模式失败{PRINT_RESET}')
                 continue
             # end if
 
             is_ok = arm.set_gripper_dist(gripper_dist)
             if not is_ok:
-                logging.warning(f'{YELLOW}移动到模板夹爪距离失败{RESET}')
+                logging.warning(f'{PRINT_YELLOW}移动到模板夹爪距离失败{PRINT_RESET}')
                 continue
             # end if
         # end if
 
         if key == 's':
-            logging.info(f'{BLUE}保存模板, idx: [{current_tmpl_idx}]{RESET}')
+            logging.info(f'{PRINT_BLUE}保存模板, idx: [{current_tmpl_idx}]{PRINT_RESET}')
 
             file_path = os.path.join(tmpl_dir, f'{current_tmpl_idx}.json')
             save_action(arm, file_path)
         # end if
 
         if key == 'd':
-            logging.info(f'{BLUE}删除模板, idx: [{current_tmpl_idx}]{RESET}')
+            logging.info(f'{PRINT_BLUE}删除模板, idx: [{current_tmpl_idx}]{PRINT_RESET}')
 
             file_path = os.path.join(tmpl_dir, f'{current_tmpl_idx}.json')
             if os.path.exists(file_path):
                 os.remove(file_path)
-                logging.info(f'{BLUE}已删除模板, idx: [{current_tmpl_idx}]{RESET}')
+                logging.info(f'{PRINT_BLUE}已删除模板, idx: [{current_tmpl_idx}]{PRINT_RESET}')
             else:
-                logging.warning(f'{RED}模板未找到, idx: [{current_tmpl_idx}]{RESET}')
+                logging.warning(f'{PRINT_RED}模板未找到, idx: [{current_tmpl_idx}]{PRINT_RESET}')
             # end if
         # end if
     # end while

@@ -17,7 +17,7 @@ import apriltag2
 
 # 导入本工程的模块
 from .utils import (
-    GREEN, YELLOW, BLUE, RED, RESET
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET
 )
 
 
@@ -551,7 +551,7 @@ class TagMatcher2D:
         self.debug_dir = config.debug_dir
         if self.debug_dir is not None:
             os.makedirs(self.debug_dir, exist_ok=True)  # 确保保存目录存在
-            logging.info(f"debug results will be saved to: {GREEN}{self.debug_dir}{RESET}")
+            logging.info(f"debug results will be saved to: {PRINT_GREEN}{self.debug_dir}{PRINT_RESET}")
         # end if
 
         logging.info("TagMatcher2D initialized")
@@ -712,7 +712,7 @@ class TagMatcher3D:
         self.debug_dir = config.debug_dir
         if self.debug_dir is not None:
             os.makedirs(self.debug_dir, exist_ok=True)  # 确保保存目录存在
-            logging.info(f"debug results will be saved to: {GREEN}{self.debug_dir}{RESET}")
+            logging.info(f"debug results will be saved to: {PRINT_GREEN}{self.debug_dir}{PRINT_RESET}")
         # end if
 
         logging.info("TagMatcher3D initialized")

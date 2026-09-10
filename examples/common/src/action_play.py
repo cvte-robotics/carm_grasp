@@ -20,8 +20,8 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
-    wait_key
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
+    debug_key
 )
 from core.arm_wrapper import ArmWrapper
 
@@ -76,15 +76,15 @@ def do_action(action_tmpl_list: List[Dict],
     """
     is_ok = arm.set_control_mode(ArmWrapper.ControlMode.PF)
     if not is_ok:
-        logging.error(f'{RED}failed to switch to [position force] mode{RESET}')
+        logging.error(f'{PRINT_RED}failed to switch to [position force] mode{PRINT_RESET}')
         return False
     # end if
 
     for idx, action_tmpl in enumerate(action_tmpl_list):
 
         print()
-        logging.info(f'action-idx {BLUE}[{idx}]{RESET}')
-        if not wait_key(debug):
+        logging.info(f'action-idx {PRINT_BLUE}[{idx}]{PRINT_RESET}')
+        if not debug_key(debug):
             return False
         # end if
 
@@ -93,13 +93,13 @@ def do_action(action_tmpl_list: List[Dict],
 
         is_ok = arm.set_joints(joints, move_line=False)
         if not is_ok:
-            logging.warning(f'{YELLOW}failed to move to tmpl joints{RESET}')
+            logging.warning(f'{PRINT_YELLOW}failed to move to tmpl joints{PRINT_RESET}')
             return False
         # end if
 
         is_ok = arm.set_gripper_dist(gripper_dist)
         if not is_ok:
-            logging.warning(f'{YELLOW}failed to move to tmpl gripper dist{RESET}')
+            logging.warning(f'{PRINT_YELLOW}failed to move to tmpl gripper dist{PRINT_RESET}')
             return False
         # end if
 
@@ -125,8 +125,8 @@ def run(action_tmpl_list: List[Dict],
     # # end if
 
     while True:
-        print(f"\n{GREEN}start loop {RESET}")
-        if not wait_key(True):
+        print(f"\n{PRINT_GREEN}start loop {PRINT_RESET}")
+        if not debug_key(True):
             break
         # end if
 
@@ -136,20 +136,20 @@ def run(action_tmpl_list: List[Dict],
         # end if
     # end while
 
-    logging.info(f'{GREEN}action loop finished{RESET}, move to the first action template')
+    logging.info(f'{PRINT_GREEN}action loop finished{PRINT_RESET}, move to the first action template')
     action_tmpl = action_tmpl_list[0]
     joints = action_tmpl['joints']
     gripper_dist = action_tmpl['gripper_dist']
 
     is_ok = arm.set_joints(joints, move_line=False)
     if not is_ok:
-        logging.warning(f'{YELLOW}failed to move to tmpl joints{RESET}')
+        logging.warning(f'{PRINT_YELLOW}failed to move to tmpl joints{PRINT_RESET}')
         return False
     # end if
 
     is_ok = arm.set_gripper_dist(gripper_dist)
     if not is_ok:
-        logging.warning(f'{YELLOW}failed to move to tmpl gripper dist{RESET}')
+        logging.warning(f'{PRINT_YELLOW}failed to move to tmpl gripper dist{PRINT_RESET}')
         return False
     # end if
 
@@ -185,22 +185,22 @@ if __name__ == '__main__':
     debug = args.debug
 
     print()
-    print(f'arm index: {BLUE}{arm_index}{RESET}')
-    print(f'action template will be read from: {BLUE}{tmpl_dir}{RESET}')
-    print(f'enable debug mode: {BLUE}{debug}{RESET}')
+    print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f'action template will be read from: {PRINT_BLUE}{tmpl_dir}{PRINT_RESET}')
+    print(f'enable debug mode: {PRINT_BLUE}{debug}{PRINT_RESET}')
     print()
 
     # 读取模板文件
     action_tmpl_list = read_action_list(tmpl_dir)
     if len(action_tmpl_list) == 0:
-        logging.warning(f'{YELLOW}no valid tmpl found in tmpl_dir: {tmpl_dir}{RESET}')
+        logging.warning(f'{PRINT_YELLOW}no valid tmpl found in tmpl_dir: {tmpl_dir}{PRINT_RESET}')
         exit(1)
     # end if
 
     # 创建机械臂对象
     arm = ArmWrapper(arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{RED}failed to connect to arm, exiting {RESET}')
+        logging.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')
         exit(1)
     # end if
 

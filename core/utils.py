@@ -31,19 +31,19 @@ import transforms3d
 
 # 彩色打印定义
 
-RED = '\033[91m'
+PRINT_RED = '\033[91m'
 """在终端开启红色打印"""
 
-GREEN = '\033[92m'
+PRINT_GREEN = '\033[92m'
 """在终端开启绿色打印"""
 
-YELLOW = '\033[93m'
+PRINT_YELLOW = '\033[93m'
 """在终端开启黄色打印"""
 
-BLUE = '\033[94m'
+PRINT_BLUE = '\033[94m'
 """在终端开启蓝色打印"""
 
-RESET = '\033[0m'
+PRINT_RESET = '\033[0m'
 """在终端重置打印的颜色"""
 
 
@@ -82,7 +82,7 @@ def read_cam_params(json_file_path: str) -> Tuple[List[float], List[float]]:
             - 畸变系数( 可以为空 ) [k1, k2, p1, p2, [k3, [k4 ,k5 ,k6]]]    
     """
 
-    logging.info(f"Try to read camera parameters from: {GREEN}{json_file_path}{RESET}")
+    logging.info(f"Try to read camera parameters from: {PRINT_GREEN}{json_file_path}{PRINT_RESET}")
     try:
         with open(json_file_path, 'r') as f:
             param = json.load(f)
@@ -94,7 +94,7 @@ def read_cam_params(json_file_path: str) -> Tuple[List[float], List[float]]:
 
     # 如果有 serial_number, 打印出来
     if 'serial_number' in param:
-        logging.info(f"camera serial number: {GREEN}{param['serial_number']}{RESET}")
+        logging.info(f"camera serial number: {PRINT_GREEN}{param['serial_number']}{PRINT_RESET}")
     # end if
 
     if 'intrinsic' not in param:
@@ -108,8 +108,8 @@ def read_cam_params(json_file_path: str) -> Tuple[List[float], List[float]]:
     else:
         distortion = None
     # end if
-    logging.info(f"intrinsic: {GREEN}{intrinsic}{RESET}")
-    logging.info(f"distortion: {GREEN}{distortion}{RESET}")
+    logging.info(f"intrinsic: {PRINT_GREEN}{intrinsic}{PRINT_RESET}")
+    logging.info(f"distortion: {PRINT_GREEN}{distortion}{PRINT_RESET}")
 
     return intrinsic, distortion
 # end def read_cam_params
@@ -127,7 +127,7 @@ def read_rgbd_params(json_file_path: str) -> Tuple[List[float], List[float], flo
             - 深度缩放系数
     """
 
-    logging.info(f"Try to read RGB-D camera parameters from: {GREEN}{json_file_path}{RESET}")
+    logging.info(f"Try to read RGB-D camera parameters from: {PRINT_GREEN}{json_file_path}{PRINT_RESET}")
     try:
         with open(json_file_path, 'r') as f:
             param = json.load(f)
@@ -139,7 +139,7 @@ def read_rgbd_params(json_file_path: str) -> Tuple[List[float], List[float], flo
 
     # 如果有 serial_number, 打印出来
     if 'serial_number' in param:
-        logging.info(f"camera serial number: {GREEN}{param['serial_number']}{RESET}")
+        logging.info(f"camera serial number: {PRINT_GREEN}{param['serial_number']}{PRINT_RESET}")
     # end if
 
     if 'intrinsic' not in param or 'depth_scale' not in param:
@@ -155,9 +155,9 @@ def read_rgbd_params(json_file_path: str) -> Tuple[List[float], List[float], flo
     # end if
     depth_scale = float(param['depth_scale'])
 
-    logging.info(f"intrinsic: {GREEN}{intrinsic}{RESET}")
-    logging.info(f"distortion: {GREEN}{distortion}{RESET}")
-    logging.info(f"depth_scale: {GREEN}{depth_scale}{RESET}")
+    logging.info(f"intrinsic: {PRINT_GREEN}{intrinsic}{PRINT_RESET}")
+    logging.info(f"distortion: {PRINT_GREEN}{distortion}{PRINT_RESET}")
+    logging.info(f"depth_scale: {PRINT_GREEN}{depth_scale}{PRINT_RESET}")
 
     return intrinsic, distortion, depth_scale
 # end def read_rgbd_params
@@ -199,9 +199,9 @@ def read_calib_handeye(json_file_path: str) -> Tuple[np.ndarray, bool]:
     T[:3, 3] = t
 
     if eye_in_hand:
-        logging.info(f"T_end_cam: \n{GREEN}{T}{RESET}")
+        logging.info(f"T_end_cam: \n{PRINT_GREEN}{T}{PRINT_RESET}")
     else:
-        logging.info(f"T_base_cam: \n{GREEN}{T}{RESET}")
+        logging.info(f"T_base_cam: \n{PRINT_GREEN}{T}{PRINT_RESET}")
     # end if
 
     return T, eye_in_hand
@@ -294,7 +294,7 @@ def timestamp_to_str(ns: int) -> str:
 # end def timestamp_to_str
 
 
-def wait_key(debug: bool) -> bool:
+def debug_key(debug: bool) -> bool:
     """
     当在 debug 模式下会等待按键, 如果输入 'q' 则返回 False, 否则返回 True, 用于控制是否继续执行程序
     Args:
@@ -311,7 +311,7 @@ def wait_key(debug: bool) -> bool:
     # end if
 
     return True
-# end def wait_key
+# end def debug_key
 
 
 def get_key():

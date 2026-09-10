@@ -23,7 +23,7 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
 )
 
 
@@ -54,7 +54,7 @@ def calib_camera(tag3d_list: List[apriltag2.Tag3D],
             tag_id = tag2d.id
             tag3d = next((t for t in tag3d_list if t.id == tag_id), None)
             if tag3d is None:
-                logging.warning(f"{YELLOW}Tag ID {tag_id} detected in 2D but not found in 3D list. Skipping this tag.{RESET}")
+                logging.warning(f"{PRINT_YELLOW}Tag ID {tag_id} detected in 2D but not found in 3D list. Skipping this tag.{PRINT_RESET}")
                 continue
             # end if
 
@@ -65,7 +65,7 @@ def calib_camera(tag3d_list: List[apriltag2.Tag3D],
         # end for
 
         if len(pts3d) < 4:
-            logging.warning(f"{YELLOW}Only {len(pts3d)} valid 3D-2D point pairs found in this image. At least 4 are required. Skipping this image.{RESET}")
+            logging.warning(f"{PRINT_YELLOW}Only {len(pts3d)} valid 3D-2D point pairs found in this image. At least 4 are required. Skipping this image.{PRINT_RESET}")
             continue
         # end if
 
@@ -75,7 +75,7 @@ def calib_camera(tag3d_list: List[apriltag2.Tag3D],
 
     if len(pts3d_list) < 10:
         logging.error(
-            f"{RED}Only {len(pts3d_list)} valid images with sufficient 3D-2D point pairs found. At least 10 are required for reliable calibration. Exiting.{RESET}")
+            f"{PRINT_RED}Only {len(pts3d_list)} valid images with sufficient 3D-2D point pairs found. At least 10 are required for reliable calibration. Exiting.{PRINT_RESET}")
         return None, None
     # end if
 
@@ -95,8 +95,8 @@ def calib_camera(tag3d_list: List[apriltag2.Tag3D],
     distortion = D.tolist()  # k1, k2, p1, p2, k3
 
     logging.info(f"Camera calibration RMS error: {ret}")
-    logging.info(f"Camera matrix: {GREEN}{intrinsic}{RESET}")
-    logging.info(f"Distortion coefficients: {GREEN}{distortion}{RESET}")
+    logging.info(f"Camera matrix: {PRINT_GREEN}{intrinsic}{PRINT_RESET}")
+    logging.info(f"Distortion coefficients: {PRINT_GREEN}{distortion}{PRINT_RESET}")
     print()
 
     return intrinsic, distortion
@@ -129,8 +129,8 @@ if __name__ == '__main__':
     img_dir = args.img_dir
 
     print()
-    print(f"标定板信息: {BLUE}{calib_board_info}{RESET}")
-    print(f"图像目录: {BLUE}{img_dir}{RESET}")
+    print(f"标定板信息: {PRINT_BLUE}{calib_board_info}{PRINT_RESET}")
+    print(f"图像目录: {PRINT_BLUE}{img_dir}{PRINT_RESET}")
     print()
 
     # 创建标定板
@@ -151,7 +151,7 @@ if __name__ == '__main__':
     img_path_list = glob.glob(f'{img_dir}/*.png')
     img_path_list.sort()
     if len(img_path_list) == 0:
-        logging.error(f"{RED}No images found in {img_dir}. Exiting.{RESET}")
+        logging.error(f"{PRINT_RED}No images found in {img_dir}. Exiting.{PRINT_RESET}")
         sys.exit(1)
     # end if
 
@@ -163,13 +163,13 @@ if __name__ == '__main__':
 
         img = cv2.imread(img_path, cv2.IMREAD_GRAYSCALE)
         if img is None:
-            logging.warning(f"{YELLOW}Failed to read image {img_name}, skipping.{RESET}")
+            logging.warning(f"{PRINT_YELLOW}Failed to read image {img_name}, skipping.{PRINT_RESET}")
             continue
         # end if
 
         tag2d_list = detector.detect(img, -1)
         if len(tag2d_list) == 0:
-            logging.warning(f"{YELLOW}No tags detected in image {img_name}, skipping.{RESET}")
+            logging.warning(f"{PRINT_YELLOW}No tags detected in image {img_name}, skipping.{PRINT_RESET}")
             continue
         # end if
 
@@ -189,7 +189,7 @@ if __name__ == '__main__':
                                          tag2d_list_list=tag2d_list_list,
                                          img_size=img_size)
     if intrinsic is None or distortion is None:
-        logging.error(f"{RED}Camera calibration failed. Exiting.{RESET}")
+        logging.error(f"{PRINT_RED}Camera calibration failed. Exiting.{PRINT_RESET}")
         sys.exit(1)
     # end if
 
@@ -211,6 +211,6 @@ if __name__ == '__main__':
         json.dump(result_dict, f, indent=4)
     # end if
 
-    logging.info(f"Result saved to: {GREEN}{save_path}.{RESET}")
+    logging.info(f"Result saved to: {PRINT_GREEN}{save_path}.{PRINT_RESET}")
 
 # end if __name__ == '__main__':

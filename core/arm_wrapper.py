@@ -14,7 +14,7 @@ from typing_extensions import List, Tuple
 import carm
 
 # 导入本工程的模块
-from .utils import GREEN, YELLOW, BLUE, RED, RESET
+from .utils import PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET
 
 
 ######################################################### 类定义 #########################################################
@@ -64,7 +64,7 @@ class ArmWrapper:
         import platform
         if platform.machine() == 'aarch64':
             ip = '127.0.0.1'
-            logging.info(f'Running on arm64 platform, using local IP address: {GREEN}{ip}{RESET}')
+            logging.info(f'Running on arm64 platform, using local IP address: {PRINT_GREEN}{ip}{PRINT_RESET}')
         # end if
 
         # 初始化 CARM
@@ -77,9 +77,9 @@ class ArmWrapper:
         self.init_joints = [0] * len(self.get_joints())
         """机械臂的初始关节角度"""
 
-        logging.info(f'{GREEN}Arm has {len(self.init_joints)} joints.{RESET}')
+        logging.info(f'Arm has {PRINT_GREEN}{len(self.init_joints)}{PRINT_RESET} joints.')
 
-        logging.info(f'{GREEN}Arm initialized.{RESET}')
+        logging.info(f'{PRINT_GREEN}Arm initialized.{PRINT_RESET}')
     # end def __init__
 
     def __del__(self):
@@ -96,7 +96,7 @@ class ArmWrapper:
                 except Exception:
                     pass
 
-                logging.info(f'{GREEN}Arm disconnected.{RESET}')
+                logging.info(f'{PRINT_GREEN}Arm disconnected.{PRINT_RESET}')
         except Exception:
             pass
     # end def __del__
@@ -120,7 +120,7 @@ class ArmWrapper:
             (bool): 是否设置成功
         """
 
-        logging.info(f'Setting control mode to: {GREEN}[{control_mode}]{RESET} ...')
+        logging.info(f'Setting control mode to: {PRINT_GREEN}[{control_mode}]{PRINT_RESET} ...')
 
         return self.arm.set_control_mode(control_mode)
     # end def set_control_mode
@@ -134,7 +134,7 @@ class ArmWrapper:
             (bool): 是否设置成功
         """
 
-        logging.info(f'Setting speed level to: {GREEN}[{speed_level}]{RESET} ...')
+        logging.info(f'Setting speed level to: {PRINT_GREEN}[{speed_level}]{PRINT_RESET} ...')
 
         return self.arm.set_speed_level(float(speed_level) / 10.0, 20)
     # end def set_speed_level
@@ -204,8 +204,8 @@ class ArmWrapper:
             (bool): 设置是否成功
         """
 
-        assert len(target_joints) == self.init_joints, \
-            f"target_joints length ({len(target_joints)}) must match the the arm joints length ({self.init_joints})."
+        assert len(target_joints) == len(self.init_joints), \
+            f"target_joints length ({len(target_joints)}) must match the the arm joints length ({len(self.init_joints)})."
 
         if move_line:
             is_ok = self.arm.move_line_joint(target_joints)
@@ -225,7 +225,7 @@ class ArmWrapper:
             current_joints = self.get_joints()
             max_joint_error = max(abs(np.array(current_joints) - np.array(target_joints)))  # 关节角度误差, 单位: deg
 
-            # logging.info(f'{GREEN}joint error( deg ): {joint_error:.3f}{RESET}')
+            # logging.info(f'{PRINT_GREEN}joint error( deg ): {joint_error:.3f}{PRINT_RESET}')
 
             if max_joint_error > th_joint_err:  # 关节角度误差大于阈值
                 try_cnt += 1
@@ -238,8 +238,8 @@ class ArmWrapper:
 
         if not is_ok:
             delta_joints = np.array(current_joints) - np.array(target_joints)
-            logging.error(f'{RED}Failed to reach target joints, '
-                          f'delta joints( deg ): {delta_joints}{RESET}')
+            logging.error(f'{PRINT_RED}Failed to reach target joints, '
+                          f'delta joints( deg ): {delta_joints}{PRINT_RESET}')
             return False
         # end if
 
@@ -302,7 +302,7 @@ class ArmWrapper:
             position_diff, angle_diff = pose_diff(init_T_base_end, self.get_pose())
             position_error, angle_error = pose_diff(T_base_end, self.get_pose())
 
-            # logging.info(f'{GREEN}position error( mm ): {position_error:.3f}, angle error( deg ): {angle_error:.3f}{RESET}')
+            # logging.info(f'{PRINT_GREEN}position error( mm ): {position_error:.3f}, angle error( deg ): {angle_error:.3f}{PRINT_RESET}')
 
             if position_error > th_pos_err or angle_error > th_rot_err:  # 位置误差大于阈值 or 旋转误差大于阈值
                 try_cnt += 1
@@ -320,8 +320,8 @@ class ArmWrapper:
         # end while
 
         if not is_ok:
-            logging.error(f'{RED}Failed to reach target pose, '
-                          f'position error( mm ): {position_error:.3f}, angle error( deg ): {angle_error:.3f}{RESET}')
+            logging.error(f'{PRINT_RED}Failed to reach target pose, '
+                          f'position error( mm ): {position_error:.3f}, angle error( deg ): {angle_error:.3f}{PRINT_RESET}')
             return False
         # end if
 

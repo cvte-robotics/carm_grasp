@@ -33,7 +33,7 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
     inv_tf, read_calib_handeye,
 )
 from core.arm_wrapper import ArmWrapper
@@ -104,7 +104,7 @@ def get_project_axis_dir(target_point: np.ndarray,
         project_axis_dir[2] = 0.0
     # end if
     if np.linalg.norm(project_axis_dir) < 1e-9:
-        logging.warning(f'{YELLOW}skip camera pose because projection direction is undefined, target_point: {target_point}{RESET}')
+        logging.warning(f'{PRINT_YELLOW}skip camera pose because projection direction is undefined, target_point: {target_point}{PRINT_RESET}')
         return None
     # end if
 
@@ -131,7 +131,7 @@ def build_axis_with_xoy_projection(camera_z_axis: np.ndarray,
 
     if abs(camera_z_axis[2]) < 1e-9:
         logging.warning(
-            f'{YELLOW}skip camera pose because camera Z axis is parallel to XOY plane and camera {project_axis.upper()} projection constraint is unsolvable{RESET}')
+            f'{PRINT_YELLOW}skip camera pose because camera Z axis is parallel to XOY plane and camera {project_axis.upper()} projection constraint is unsolvable{PRINT_RESET}')
         return None
     # end if
 
@@ -458,7 +458,7 @@ def save_action_templates(tmpl_dir: str,
             json.dump(action_dict, f, indent=4)
         # end with
 
-        logging.info(f'saved reachable action [{action_idx}] from candidate [{src_idx}] to: {GREEN}{file_path}{RESET}')
+        logging.info(f'saved reachable action [{action_idx}] from candidate [{src_idx}] to: {PRINT_GREEN}{file_path}{PRINT_RESET}')
     # end for
 # end def save_action_templates
 
@@ -519,7 +519,7 @@ def visualize_cam_poses(pose_list: List[np.ndarray],
         geometry_list.append(view_line_set)
     # end if
 
-    logging.info(f'Open3D visualize poses: {GREEN}{len(pose_list)}{RESET}')
+    logging.info(f'Open3D visualize poses: {PRINT_GREEN}{len(pose_list)}{PRINT_RESET}')
     open3d.visualization.draw_geometries(geometry_list,
                                          window_name='camera poses',
                                          width=1280,
@@ -550,7 +550,7 @@ def visualize_arm_poses(pose_list: List[np.ndarray],
         geometry_list.append(frame)
     # end for
 
-    logging.info(f'Open3D visualize poses: {GREEN}{len(pose_list)}{RESET}')
+    logging.info(f'Open3D visualize poses: {PRINT_GREEN}{len(pose_list)}{PRINT_RESET}')
     open3d.visualization.draw_geometries(geometry_list,
                                          window_name='arm poses',
                                          width=1280,
@@ -567,7 +567,7 @@ def run(args: argparse.Namespace) -> None:
 
     T_end_cam, eye_in_hand = read_calib_handeye(args.calib_handeye_path)
     if T_end_cam is None or not eye_in_hand:
-        logging.warning(f'{RED}hand-eye calibration must contain T_armend_cam for eye-in-hand camera{RESET}')
+        logging.warning(f'{PRINT_RED}hand-eye calibration must contain T_armend_cam for eye-in-hand camera{PRINT_RESET}')
         T_end_cam = np.eye(4, dtype=np.float64)
     # end if
 
@@ -585,19 +585,19 @@ def run(args: argparse.Namespace) -> None:
                                                               view_axis=view_axis,
                                                               project_axis=args.project_axis,
                                                               min_otc_angle_deg=args.min_otc_angle_deg)
-        logging.info(f'generated candidates with radius {GREEN}{radius:.3f}{RESET}: {GREEN}{len(radius_T_base_cam_list)}{RESET}')
+        logging.info(f'generated candidates with radius {PRINT_GREEN}{radius:.3f}{PRINT_RESET}: {PRINT_GREEN}{len(radius_T_base_cam_list)}{PRINT_RESET}')
         T_base_cam_list.extend(radius_T_base_cam_list)
     # end for
 
     if len(T_base_cam_list) == 0:
-        logging.warning(f'{YELLOW}no camera pose candidate generated, nothing saved{RESET}')
+        logging.warning(f'{PRINT_YELLOW}no camera pose candidate generated, nothing saved{PRINT_RESET}')
         return
     # end if
 
     T_base_end_list = convert_camera_to_arm_poses(T_base_cam_list=T_base_cam_list,
                                                   T_end_cam=T_end_cam)
 
-    logging.info(f'generated candidates: {GREEN}{len(T_base_end_list)}{RESET}')
+    logging.info(f'generated candidates: {PRINT_GREEN}{len(T_base_end_list)}{PRINT_RESET}')
 
     if args.visualize:
         visualize_cam_poses(pose_list=T_base_cam_list,
@@ -607,7 +607,7 @@ def run(args: argparse.Namespace) -> None:
 
     arm = ArmWrapper(ip=args.arm_ip, speed_level=args.speed_level, arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{RED}failed to connect to arm, exiting{RESET}')
+        logging.error(f'{PRINT_RED}failed to connect to arm, exiting{PRINT_RESET}')
         sys.exit(1)
     # end if
 
@@ -616,10 +616,10 @@ def run(args: argparse.Namespace) -> None:
         T_base_end_list=T_base_end_list,
         T_base_cam_list=T_base_cam_list,
     )
-    logging.info(f'reachable candidates: {GREEN}{len(reachable_T_base_end_list)}{RESET}/{len(T_base_end_list)}')
+    logging.info(f'reachable candidates: {PRINT_GREEN}{len(reachable_T_base_end_list)}{PRINT_RESET}/{len(T_base_end_list)}')
 
     if len(reachable_T_base_end_list) == 0:
-        logging.warning(f'{YELLOW}no reachable pose found, nothing saved{RESET}')
+        logging.warning(f'{PRINT_YELLOW}no reachable pose found, nothing saved{PRINT_RESET}')
         return
     # end if
 
@@ -699,19 +699,19 @@ if __name__ == '__main__':
     arm_index = args.arm_index
 
     print()
-    print(f'arm_index: {BLUE}{arm_index}{RESET}')
-    print(f'calib_handeye_path: {BLUE}{args.calib_handeye_path}{RESET}')
-    print(f'tmpl_dir: {BLUE}{args.tmpl_dir}{RESET}')
-    print(f'target_point: {BLUE}{args.target_point}{RESET}')
-    print(f'radius: {BLUE}{args.radius}{RESET}')
-    print(f'max_angle_deg: {BLUE}{args.max_angle_deg}{RESET}')
-    print(f'num_polar: {BLUE}{args.num_polar}{RESET}')
-    print(f'num_azimuth: {BLUE}{args.num_azimuth}{RESET}')
-    print(f'view_axis: {BLUE}{args.view_axis}{RESET}')
-    print(f'project_axis: {BLUE}{args.project_axis}{RESET}')
-    print(f'min_otc_angle_deg: {BLUE}{args.min_otc_angle_deg}{RESET}')
-    print(f'gripper_dist: {BLUE}{args.gripper_dist}{RESET}')
-    print(f'visualize: {BLUE}{args.visualize}{RESET}')
+    print(f'arm_index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f'calib_handeye_path: {PRINT_BLUE}{args.calib_handeye_path}{PRINT_RESET}')
+    print(f'tmpl_dir: {PRINT_BLUE}{args.tmpl_dir}{PRINT_RESET}')
+    print(f'target_point: {PRINT_BLUE}{args.target_point}{PRINT_RESET}')
+    print(f'radius: {PRINT_BLUE}{args.radius}{PRINT_RESET}')
+    print(f'max_angle_deg: {PRINT_BLUE}{args.max_angle_deg}{PRINT_RESET}')
+    print(f'num_polar: {PRINT_BLUE}{args.num_polar}{PRINT_RESET}')
+    print(f'num_azimuth: {PRINT_BLUE}{args.num_azimuth}{PRINT_RESET}')
+    print(f'view_axis: {PRINT_BLUE}{args.view_axis}{PRINT_RESET}')
+    print(f'project_axis: {PRINT_BLUE}{args.project_axis}{PRINT_RESET}')
+    print(f'min_otc_angle_deg: {PRINT_BLUE}{args.min_otc_angle_deg}{PRINT_RESET}')
+    print(f'gripper_dist: {PRINT_BLUE}{args.gripper_dist}{PRINT_RESET}')
+    print(f'visualize: {PRINT_BLUE}{args.visualize}{PRINT_RESET}')
     print()
 
     run(args)

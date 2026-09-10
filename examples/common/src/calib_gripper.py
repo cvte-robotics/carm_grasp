@@ -30,7 +30,7 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, RESET, RED, BLUE,
+    PRINT_GREEN, PRINT_RESET, PRINT_RED, PRINT_BLUE,
     KeyboardReader, read_rgbd_params
 )
 from core.arm_wrapper import ArmWrapper
@@ -133,7 +133,7 @@ def compute_corners_3d(gray_img: np.ndarray,
         # 保存掩码图像
         img_path = os.path.join(debug_dir, "tag.png")
         cv2.imwrite(img_path, vis_img)
-        logging.info(f"Saved tag image to: {GREEN}{img_path}{RESET}")
+        logging.info(f"Saved tag image to: {PRINT_GREEN}{img_path}{PRINT_RESET}")
 
         # 保存点云
         rgbd_pc = rgbd_to_point_cloud(rgb_img=vis_img,
@@ -141,7 +141,7 @@ def compute_corners_3d(gray_img: np.ndarray,
                                       intrinsic=intrinsic)
         pc_path = os.path.join(debug_dir, "tag.pcd")
         open3d.io.write_point_cloud(pc_path, rgbd_pc, write_ascii=True)
-        logging.info(f"Saved point cloud to: {GREEN}{pc_path}{RESET}")
+        logging.info(f"Saved point cloud to: {PRINT_GREEN}{pc_path}{PRINT_RESET}")
     # end if
 
     # 平面拟合
@@ -215,12 +215,12 @@ if __name__ == '__main__':
     gripper_thickness = gripper_size[1]
 
     print()
-    print(f'arm index: {GREEN}{arm_index}{RESET}')
-    print(f"RGB-D camera parameters file: {GREEN}{cam_params_path}{RESET}")
-    print(f"gripper calib file save path: {GREEN}{calib_gripper_path}{RESET}")
-    print(f"color image topic: {GREEN}{color_img_topic}{RESET}")
-    print(f"depth image topic: {GREEN}{depth_img_topic}{RESET}")
-    print(f'gripper_width: {GREEN}{gripper_width}{RESET}, gripper_thickness: {GREEN}{gripper_thickness}{RESET}')
+    print(f'arm index: {PRINT_GREEN}{arm_index}{PRINT_RESET}')
+    print(f"RGB-D camera parameters file: {PRINT_GREEN}{cam_params_path}{PRINT_RESET}")
+    print(f"gripper calib file save path: {PRINT_GREEN}{calib_gripper_path}{PRINT_RESET}")
+    print(f"color image topic: {PRINT_GREEN}{color_img_topic}{PRINT_RESET}")
+    print(f"depth image topic: {PRINT_GREEN}{depth_img_topic}{PRINT_RESET}")
+    print(f'gripper_width: {PRINT_GREEN}{gripper_width}{PRINT_RESET}, gripper_thickness: {PRINT_GREEN}{gripper_thickness}{PRINT_RESET}')
 
     # 读取相机参数
     intrinsic, distortion, depth_scale = read_rgbd_params(cam_params_path)
@@ -229,7 +229,7 @@ if __name__ == '__main__':
     # 创建机械臂对象
     arm = ArmWrapper(arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{RED}failed to connect to arm, exiting {RESET}')   # 红色打印
+        logging.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')   # 红色打印
         exit(1)
     # end if
 
@@ -244,14 +244,14 @@ if __name__ == '__main__':
     gb = GripperBody(width=gripper_width, thickness=gripper_thickness)
 
     print()
-    print(f'use keyboard to control: \n{BLUE}'
+    print(f'use keyboard to control: \n{PRINT_BLUE}'
           f'  q: 退出程序\n'
           f'  a: 调整末端姿态,使末端坐标系的 Z 轴指向下方\n'
           f'  t: 从当前 RGB-D 图像计算夹爪在相机坐标系下的位姿\n'
           f'  <: 缩小夹爪\n'
           f'  >: 放大夹爪\n'
           f'  s: 保存标定结果到文件\n'
-          f'{RESET}')
+          f'{PRINT_RESET}')
 
     while rclpy.ok():
 
@@ -333,9 +333,9 @@ if __name__ == '__main__':
         if key == 's':
             is_ok = gb.write(calib_gripper_path)
             if is_ok:
-                logging.info(f'Successfully saved gripper calibration data to: {GREEN}{calib_gripper_path}{RESET}')
+                logging.info(f'Successfully saved gripper calibration data to: {PRINT_GREEN}{calib_gripper_path}{PRINT_RESET}')
             else:
-                logging.error(f'Failed to save gripper calibration data to: {RED}{calib_gripper_path}{RESET}')
+                logging.error(f'Failed to save gripper calibration data to: {PRINT_RED}{calib_gripper_path}{PRINT_RESET}')
             # end if
         # end if
 

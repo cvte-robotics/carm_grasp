@@ -47,8 +47,8 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
-    wait_key,
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
+    debug_key,
     read_cam_params, read_calib_handeye, inv_tf
 )
 
@@ -108,7 +108,7 @@ class Locator:
 
         tag2d_list = self.detector.detect(color_img, -1.0)
         if len(tag2d_list) == 0:
-            logging.warning(f'{YELLOW}no tag detected in the image{RESET}')
+            logging.warning(f'{PRINT_YELLOW}no tag detected in the image{PRINT_RESET}')
             return None
         # end if
 
@@ -119,7 +119,7 @@ class Locator:
             D=self.D
         )
         if T_cam_board is None:
-            logging.error(f"{RED}failed to locate calibration board.{RESET}")
+            logging.error(f"{PRINT_RED}failed to locate calibration board.{PRINT_RESET}")
             return None
         # end if
 
@@ -139,7 +139,7 @@ class Locator:
         # 获取图像
         frame_list = cam_node.get_frames(timeout_sec=timeout_sec)
         if frame_list is None:
-            logging.error(f'{RED}failed to get images{RESET}')
+            logging.error(f'{PRINT_RED}failed to get images{PRINT_RESET}')
             return None
         # end if
 
@@ -204,8 +204,8 @@ def verify(T_end_cam: np.ndarray,
 
     ######## 1. 初次定位标定板 ########
     print()
-    logging.info(f'step [1], {BLUE}locate calibration board{RESET}')
-    if not wait_key(debug):
+    logging.info(f'step [1], {PRINT_BLUE}locate calibration board{PRINT_RESET}')
+    if not debug_key(debug):
         return False
     # end if
 
@@ -214,32 +214,32 @@ def verify(T_end_cam: np.ndarray,
         return False
     # end if
 
-    logging.info(f'T_cam_board: \n{GREEN}{cur_T_cam_board}{RESET}')
+    logging.info(f'T_cam_board: \n{PRINT_GREEN}{cur_T_cam_board}{PRINT_RESET}')
 
     ######## 2. 计算最终位姿 ########
     print()
-    logging.info(f'step [2], {BLUE}compute final pose{RESET}')
+    logging.info(f'step [2], {PRINT_BLUE}compute final pose{PRINT_RESET}')
 
     cur_T_base_end = arm.get_pose()
     target_T_base_end = compute_next_pose(T_end_cam=T_end_cam,
                                           tmpl_T_cam_board=tmpl_T_cam_board,
                                           cur_T_base_end=cur_T_base_end,
                                           cur_T_cam_board=cur_T_cam_board)
-    logging.info(f'final T_base_end: \n{GREEN}{target_T_base_end}{RESET}')
+    logging.info(f'final T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
 
     # 发布将要到达的位姿( 用于可视化 )
     arm_node.publish_pose(target_T_base_end)
 
     ######## 3. 移动到最终位置 ########
     print()
-    logging.info(f'step [3], {BLUE}move to final pose{RESET}')
-    if not wait_key(debug):
+    logging.info(f'step [3], {PRINT_BLUE}move to final pose{PRINT_RESET}')
+    if not debug_key(debug):
         return False
     # end if
 
     is_ok = arm.set_pose(target_T_base_end)
     if not is_ok:
-        logging.error(f"{RED}move arm to final pose failed.{RESET}")
+        logging.error(f"{PRINT_RED}move arm to final pose failed.{PRINT_RESET}")
         return False
     # end if
 
@@ -261,8 +261,8 @@ def verify(T_end_cam: np.ndarray,
 
         ######## 4. 定位标定板并计算最终位姿 ########
         print()
-        logging.info(f'step [4-{refine_cnt}] , {BLUE}locate calibration board{RESET}')
-        if not wait_key(debug):
+        logging.info(f'step [4-{refine_cnt}] , {PRINT_BLUE}locate calibration board{PRINT_RESET}')
+        if not debug_key(debug):
             return False
         # end if
 
@@ -270,7 +270,7 @@ def verify(T_end_cam: np.ndarray,
         if cur_T_cam_board is None:
             return False
         # end if
-        logging.info(f'T_cam_board: \n{GREEN}{cur_T_cam_board}{RESET}')
+        logging.info(f'T_cam_board: \n{PRINT_GREEN}{cur_T_cam_board}{PRINT_RESET}')
 
         # 计算定位偏差
         if show_locate_err:
@@ -284,21 +284,21 @@ def verify(T_end_cam: np.ndarray,
                                               tmpl_T_cam_board=tmpl_T_cam_board,
                                               cur_T_base_end=cur_T_base_end,
                                               cur_T_cam_board=cur_T_cam_board)
-        logging.info(f'final T_base_end: \n{GREEN}{target_T_base_end}{RESET}')
+        logging.info(f'final T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
 
         # 发布将要到达的位姿( 用于可视化 )
         arm_node.publish_pose(target_T_base_end)
 
         ######## 5. 再次移动到最终位姿 ########
         print()
-        logging.info(f'step [5-{refine_cnt}] , {BLUE}move to ready pose again{RESET}')
-        if not wait_key(debug):
+        logging.info(f'step [5-{refine_cnt}] , {PRINT_BLUE}move to ready pose again{PRINT_RESET}')
+        if not debug_key(debug):
             return False
         # end if
 
         is_ok = arm.set_pose(target_T_base_end)
         if not is_ok:
-            logging.error(f"{RED}move arm to ready pose failed.{RESET}")
+            logging.error(f"{PRINT_RED}move arm to ready pose failed.{PRINT_RESET}")
             return False
         # end if
 
@@ -311,7 +311,7 @@ def verify(T_end_cam: np.ndarray,
         if cur_T_cam_board is None:
             return False
         # end if
-        logging.info(f'track T_cam_board: \n{GREEN}{cur_T_cam_board}{RESET}')
+        logging.info(f'track T_cam_board: \n{PRINT_GREEN}{cur_T_cam_board}{PRINT_RESET}')
 
         # 计算定位偏差
         pos_err, rot_err = compute_locate_error(tmpl_T_cam_board, cur_T_cam_board)
@@ -325,21 +325,21 @@ def verify(T_end_cam: np.ndarray,
     delta_T_end[2, 3] = 0.023
     cur_T_base_end = arm.get_pose()
     target_T_base_end = cur_T_base_end @ delta_T_end
-    logging.info(f'final T_base_end: \n{GREEN}{target_T_base_end}{RESET}')
+    logging.info(f'final T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
 
     # 发布将要到达的位姿( 用于可视化 )
     arm_node.publish_pose(target_T_base_end)
 
     print()
-    logging.info(f'step [6] , {BLUE}move to final pose{RESET}')
-    if not wait_key(debug):
+    logging.info(f'step [6] , {PRINT_BLUE}move to final pose{PRINT_RESET}')
+    if not debug_key(debug):
         return False
     # end if
 
     # 移动到抓取位姿
     is_ok = arm.set_pose(target_T_base_end, move_line=False)
     if not is_ok:
-        logging.error(f"{RED}move arm to final pose failed.{RESET}")
+        logging.error(f"{PRINT_RED}move arm to final pose failed.{PRINT_RESET}")
         return False
     # end if
 
@@ -373,16 +373,16 @@ def run(init_T_base_end: np.ndarray,
 
     while rclpy.ok():
 
-        print(f"\n{GREEN}start loop {RESET}")
+        print(f"\n{PRINT_GREEN}start loop {PRINT_RESET}")
 
-        logging.info(f"{GREEN}try move arm to init pose...{RESET}")
-        if not wait_key(True):
+        logging.info(f"{PRINT_GREEN}try move arm to init pose...{PRINT_RESET}")
+        if not debug_key(True):
             return False
         # end if
 
         # is_ok = arm.set_pose(init_T_base_end)
         # if not is_ok:
-        #     logging.error(f"{RED}move arm to init pose failed, try again.{RESET}")
+        #     logging.error(f"{PRINT_RED}move arm to init pose failed, try again.{PRINT_RESET}")
         #     break
         # # end if
 
@@ -396,11 +396,11 @@ def run(init_T_base_end: np.ndarray,
                        debug=debug)
 
         if not is_ok:
-            logging.error(f"{RED}grasp failed at current loop.{RESET}")
+            logging.error(f"{PRINT_RED}grasp failed at current loop.{PRINT_RESET}")
             break
         # end if
 
-        if not wait_key(True):
+        if not debug_key(True):
             break
         # end if
 
@@ -436,7 +436,7 @@ def do_record(locator: Locator,
     # 定位标定板
     T_cam_board = locator.locate_via_ros(cam_node=cam_node)
     if T_cam_board is None:
-        logging.error(f"{RED}failed to locate calibration board, cannot record template.{RESET}")
+        logging.error(f"{PRINT_RED}failed to locate calibration board, cannot record template.{PRINT_RESET}")
         return
     # end if
 
@@ -452,7 +452,7 @@ def do_record(locator: Locator,
     # 保存模板数据
     with open(tmpl_path, 'w') as f:
         json.dump(data_dict, f, indent=4)
-    logging.info(f'saved template to: {GREEN}{tmpl_path}{RESET}')
+    logging.info(f'saved template to: {PRINT_GREEN}{tmpl_path}{PRINT_RESET}')
 
     # 通知主线程停止 spin 循环
     if stop_event is not None:
@@ -539,16 +539,16 @@ if __name__ == '__main__':
     debug = args.debug
 
     print()
-    print(f'arm index: {BLUE}{arm_index}{RESET}')
-    print(f"Camera parameters file: {BLUE}{cam_params_path}{RESET}")
-    print(f"handeye calib file: {BLUE}{calib_handeye_path}{RESET}")
-    print(f"template file: {BLUE}{tmpl_path}{RESET}")
-    print(f"calibration board info: {BLUE}{calib_board_info}{RESET}")
-    print(f"color image topic: {BLUE}{color_img_topic}{RESET}")
-    print(f"init pose: {BLUE}{init_pose}{RESET}")
-    print(f"refine num: {BLUE}{refine_num}{RESET}")
-    print(f"record: {BLUE}{record}{RESET}")
-    print(f"debug: {BLUE}{debug}{RESET}")
+    print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f"Camera parameters file: {PRINT_BLUE}{cam_params_path}{PRINT_RESET}")
+    print(f"handeye calib file: {PRINT_BLUE}{calib_handeye_path}{PRINT_RESET}")
+    print(f"template file: {PRINT_BLUE}{tmpl_path}{PRINT_RESET}")
+    print(f"calibration board info: {PRINT_BLUE}{calib_board_info}{PRINT_RESET}")
+    print(f"color image topic: {PRINT_BLUE}{color_img_topic}{PRINT_RESET}")
+    print(f"init pose: {PRINT_BLUE}{init_pose}{PRINT_RESET}")
+    print(f"refine num: {PRINT_BLUE}{refine_num}{PRINT_RESET}")
+    print(f"record: {PRINT_BLUE}{record}{PRINT_RESET}")
+    print(f"debug: {PRINT_BLUE}{debug}{PRINT_RESET}")
     print()
 
     # 读取相机参数
@@ -573,7 +573,7 @@ if __name__ == '__main__':
         except Exception as e:
             logging.error(f"failed to load template from {tmpl_path}, error: {e}")
             exit(1)
-        logging.info(f"T_cam_board: \n{GREEN}{T_cam_board}{RESET}")
+        logging.info(f"T_cam_board: \n{PRINT_GREEN}{T_cam_board}{PRINT_RESET}")
     else:
         T_cam_board = None
     # end if
@@ -588,7 +588,7 @@ if __name__ == '__main__':
     # 创建机械臂对象
     arm = ArmWrapper(arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{RED}failed to connect to arm, exiting{RESET}')   # 红色打印
+        logging.error(f'{PRINT_RED}failed to connect to arm, exiting{PRINT_RESET}')   # 红色打印
         sys.exit(-1)
     # end if
 

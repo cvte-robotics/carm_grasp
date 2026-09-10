@@ -24,7 +24,7 @@ root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
-    GREEN, YELLOW, BLUE, RED, RESET,
+    PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
 )
 from core.arm_wrapper import ArmWrapper
 
@@ -123,8 +123,8 @@ class HandEyeCollectNode(Node):
             action_path = os.path.join(self.action_dir, f"{idx}.json")
             save_action(self.arm, action_path)
 
-            logging.info(f"data idx {GREEN}{idx}{RESET}, img saved to: {img_file}")
-            logging.info(f"{GREEN}{p_text}, {q_text}{RESET}\n")
+            logging.info(f"data idx {PRINT_GREEN}{idx}{PRINT_RESET}, img saved to: {img_file}")
+            logging.info(f"{PRINT_GREEN}{p_text}, {q_text}{PRINT_RESET}\n")
 
         if key == ord('p') and self.is_finished is False:   # 切换机械臂的模式
             if self.is_position_mode is None:
@@ -144,7 +144,7 @@ class HandEyeCollectNode(Node):
                     exit(1)
                 # end if
                 self.is_position_mode = False
-                logging.info(f"arm mode changed to: {YELLOW}TEACH{RESET}")
+                logging.info(f"arm mode changed to: {PRINT_YELLOW}TEACH{PRINT_RESET}")
             else:
                 is_ok = self.arm.set_control_mode(ArmWrapper.ControlMode.POSITION)
                 if not is_ok:
@@ -152,7 +152,7 @@ class HandEyeCollectNode(Node):
                     exit(1)
                 # end if
                 self.is_position_mode = True
-                logging.info(f"arm mode changed to: {YELLOW}POSITION{RESET}")
+                logging.info(f"arm mode changed to: {PRINT_YELLOW}POSITION{PRINT_RESET}")
             # end if
 
         elif key == 27 and self.is_finished is False:
@@ -196,6 +196,11 @@ if __name__ == "__main__":
                         type=int, default=0,
                         help="机械臂索引, 用于区分多机械臂系统")
 
+    parser.add_argument("--ip",
+                        type=str,
+                        default="10.42.0.101",
+                        help="机械臂 IP 地址")
+
     parser.add_argument("--img_topic",
                         type=str,
                         default="/camera/color/image_raw",
@@ -213,20 +218,22 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     arm_index = args.arm_index
+    ip = args.ip
     img_topic = args.img_topic
     data_dir = args.data_dir
     eye_in_hand = args.eye_in_hand
 
     print()
-    print(f"arm_index: {BLUE}{arm_index} {RESET}")
-    print(f"img_topic: {BLUE}{img_topic} {RESET}")
-    print(f"data_dir: {BLUE}{data_dir} {RESET}")
-    print(f"eye_in_hand: {BLUE}{eye_in_hand} {RESET}")
+    print(f"arm_index: {PRINT_BLUE}{arm_index} {PRINT_RESET}")
+    print(f"ip: {PRINT_BLUE}{ip} {PRINT_RESET}")
+    print(f"img_topic: {PRINT_BLUE}{img_topic} {PRINT_RESET}")
+    print(f"data_dir: {PRINT_BLUE}{data_dir} {PRINT_RESET}")
+    print(f"eye_in_hand: {PRINT_BLUE}{eye_in_hand} {PRINT_RESET}")
     print()
 
     # 如果目录存在, 则删除
     if os.path.exists(data_dir):
-        logging.warning(f"{YELLOW}{data_dir} already exists, will remove , press 'y' to continue.{RESET}")
+        logging.warning(f"{PRINT_YELLOW}{data_dir} already exists, will remove , press 'y' to continue.{PRINT_RESET}")
         if getchar().lower() != 'y':
             logging.info("user canceled, exiting.")
             sys.exit(0)
@@ -234,7 +241,7 @@ if __name__ == "__main__":
     # end if
 
     # 初始化机械臂对象
-    arm = ArmWrapper(arm_index=arm_index)
+    arm = ArmWrapper(arm_index=arm_index, ip=ip)
 
     # 初始化 ROS2 节点
     rclpy.init()

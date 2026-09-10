@@ -15,7 +15,7 @@ echo
 ############################################## 参数配置 ##############################################
 
 # 机械臂索引, 用于区分多机械臂系统
-arm_index=1
+arm_index=0
 
 # 机械臂手眼标定结果文件路径
 # calib_handeye_path="${root_dir}/demo/data/calib/g305/calib_handeye.json"
