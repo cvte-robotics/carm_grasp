@@ -18,23 +18,23 @@ echo
 arm_index=0
 
 # 相机内参文件路径
-cam_params_path="${root_dir}/demo/data/calib/g305/cam_params.json"
+cam_params_path="/home/user/Work/Public/carm_grasp/tmp/20260911/calib_handeye/cam_params.json"
 # cam_params_path="/home/user/Work/ROS2/data/cam_params.json"  
 
 # 手眼标定文件路径
-calib_handeye_path="${root_dir}/demo/data/calib/g305/calib_handeye.json"
-# calib_handeye_path="/home/user/Work/Public/carm_grasp/data/d405/right/calib_handeye/calib_handeye.json"
+# calib_handeye_path="${root_dir}/demo/data/calib/g305/calib_handeye.json"
+calib_handeye_path="/home/user/Work/Public/carm_grasp/tmp/20260911/calib_handeye/calib_handeye.json"
 
 tag_size=0.0313  # 标签的边长, 单位米
 tag_id=0
 
 # 图像话题名称
-color_img_topic="/gemini305/color/image_raw"
-# color_img_topic="/realsense/d405/color/image_rect_raw"
+# color_img_topic="/gemini305/color/image_raw"
+color_img_topic="/realsense/d405/color/image_rect_raw"
 
 # 模板文件的目录
-tmpl_dir="${root_dir}/demo/data/extra/g305" 
-# tmpl_dir="${root_dir}/data/extra/d405/right"
+# tmpl_dir="${root_dir}/demo/data/extra/g305" 
+tmpl_dir="${root_dir}/data/extra/d405/left"
 
 
 ############################################## 可执行程序 ##############################################

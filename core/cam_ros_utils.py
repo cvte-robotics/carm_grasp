@@ -9,6 +9,7 @@ import time
 import platform
 
 import numpy as np
+import cv2
 
 import rclpy
 from rclpy.node import Node
@@ -115,7 +116,15 @@ class CamNode(Node):
             return
         # end if
 
-        self.imgs = [self.bridge.imgmsg_to_cv2(img_msg, desired_encoding=img_msg.encoding) for img_msg in img_msgs]
+        for i, msg in enumerate(img_msgs):
+            encoding = msg.encoding
+            img = self.bridge.imgmsg_to_cv2(msg, desired_encoding=encoding)
+            if encoding == 'bgr8':
+                img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)  # 转换为 RGB
+            # end if
+            self.imgs[i] = img
+        # end for
+
         self.stamp = img_msgs[0].header.stamp
 
         # logging.info(f"Received synchronized images at {self.stamp.sec}.{self.stamp.nanosec}")

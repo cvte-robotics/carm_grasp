@@ -44,21 +44,21 @@
 
     3. 当前场景下的参考位姿对齐
 
-       设当前末端位姿为 ``cur_T_base_end``,当前标签观测为
-       ``cur_T_cam_tag``。标签在基座坐标系下的位姿可由当前观测链得到:
+       设当前末端位姿为 ``curr_T_base_end``,当前标签观测为
+       ``curr_T_cam_tag``。标签在基座坐标系下的位姿可由当前观测链得到:
 
-       ``T_base_tag = cur_T_base_end @ T_end_cam @ cur_T_cam_tag``
+       ``T_base_tag = curr_T_base_end @ T_end_cam @ curr_T_cam_tag``
 
        期望机械臂移动后,相机与标签的相对位姿恢复为录制时的
        ``reference_T_cam_tag``。令未知的目标末端位姿为 ``target_T_base_end``,
        根据同一标签位姿在移动前后不变,有:
 
-       ``cur_T_base_end @ T_end_cam @ cur_T_cam_tag``
+       ``curr_T_base_end @ T_end_cam @ curr_T_cam_tag``
        ``= target_T_base_end @ T_end_cam @ reference_T_cam_tag``
 
        解得:
 
-       ``target_T_base_end = cur_T_base_end @ T_end_cam @ cur_T_cam_tag``
+       ``target_T_base_end = curr_T_base_end @ T_end_cam @ curr_T_cam_tag``
        ``                    @ inv(reference_T_cam_tag) @ inv(T_end_cam)``
 
        这就是 ``compute_next_pose()`` 中的计算式。机械臂到达计算位姿后会
@@ -187,15 +187,15 @@ def read_tmpl(tmpl_dir: str) -> Dict:
 
 def compute_next_pose(T_end_cam: np.ndarray,
                       reference_T_cam_tag: np.ndarray,
-                      cur_T_base_end: np.ndarray,
-                      cur_T_cam_tag: np.ndarray) -> np.ndarray:
+                      curr_T_base_end: np.ndarray,
+                      curr_T_cam_tag: np.ndarray) -> np.ndarray:
     """
-    计算机械臂位姿,使得机械臂从当前位姿移动到设定位姿时, cur_T_cam_tag = reference_T_cam_tag    
+    计算机械臂位姿,使得机械臂从当前位姿移动到设定位姿时, curr_T_cam_tag = reference_T_cam_tag    
     Args:
         T_end_cam (np.ndarray): 从相机到机械臂末端的变换矩阵, 4*4
         reference_T_cam_tag (np.ndarray): 准备阶段从物体到相机的变换矩阵, 4*4
-        cur_T_base_end (np.ndarray): 当前从机械臂末端到基座的变换矩阵, 4*4
-        cur_T_cam_tag (np.ndarray): 当前从物体到相机的变换矩阵, 4*4
+        curr_T_base_end (np.ndarray): 当前从机械臂末端到基座的变换矩阵, 4*4
+        curr_T_cam_tag (np.ndarray): 当前从物体到相机的变换矩阵, 4*4
     Returns:
         (np.ndarray): 计算得到的机械臂位姿 T_base_end
     """
@@ -203,7 +203,7 @@ def compute_next_pose(T_end_cam: np.ndarray,
     reference_T_tag_cam = inv_tf(reference_T_cam_tag)
     T_cam_end = inv_tf(T_end_cam)
 
-    target_T_base_end = cur_T_base_end @ T_end_cam @ cur_T_cam_tag @ reference_T_tag_cam @ T_cam_end
+    target_T_base_end = curr_T_base_end @ T_end_cam @ curr_T_cam_tag @ reference_T_tag_cam @ T_cam_end
 
     return target_T_base_end
 # end def compute_next_pose
@@ -352,10 +352,10 @@ def execute(T_end_cam: np.ndarray,
     delta_T_end_list = tmpl_dict['delta_T_end_list']
 
     first_T_end = np.eye(4, dtype=np.float32)
-    first_T_end[2, 3] = -0.03
+    first_T_end[2, 3] = -0.025
 
     second_T_end = np.eye(4, dtype=np.float32)
-    second_T_end[2, 3] = 0.003
+    second_T_end[2, 3] = -0.005
 
     max_refine_cnt = 2  # 最大细化次数
 
@@ -368,14 +368,14 @@ def execute(T_end_cam: np.ndarray,
         return False
     # end if
 
-    cur_T_cam_tag = locate(cam_node=cam_node,
+    curr_T_cam_tag = locate(cam_node=cam_node,
                            locator=locator,
                            debug_level=debug_level)
-    if cur_T_cam_tag is None:
+    if curr_T_cam_tag is None:
         return False
     # end if
 
-    logging.info(f'[1] T_cam_tag: \n{PRINT_GREEN}{cur_T_cam_tag}{PRINT_RESET}')
+    logging.info(f'[1] T_cam_tag: \n{PRINT_GREEN}{curr_T_cam_tag}{PRINT_RESET}')
 
     ######## 2. 计算参考位姿 ########
     print()
@@ -383,8 +383,8 @@ def execute(T_end_cam: np.ndarray,
 
     target_T_base_end = compute_next_pose(T_end_cam=T_end_cam,
                                           reference_T_cam_tag=reference_T_cam_tag,
-                                          cur_T_base_end=arm.get_pose(),
-                                          cur_T_cam_tag=cur_T_cam_tag)
+                                          curr_T_base_end=arm.get_pose(),
+                                          curr_T_cam_tag=curr_T_cam_tag)
     logging.info(f'[2] reference T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
 
     # 发布将要到达的位姿( 用于可视化 )
@@ -405,15 +405,15 @@ def execute(T_end_cam: np.ndarray,
 
     # 计算定位偏差
     if show_locate_err:
-        cur_T_cam_tag = locate(cam_node=cam_node,
+        curr_T_cam_tag = locate(cam_node=cam_node,
                                locator=locator,
                                debug_level=debug_level)
-        if cur_T_cam_tag is None:
+        if curr_T_cam_tag is None:
             logging.error(f"{PRINT_RED}locate tag failed at reference pose.{PRINT_RESET}")
             return False
         # end if
 
-        pos_err, rot_err = compute_locate_error(reference_T_cam_tag, cur_T_cam_tag)
+        pos_err, rot_err = compute_locate_error(reference_T_cam_tag, curr_T_cam_tag)
         logging.info(f'locate error at reference pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
     # end if
 
@@ -429,26 +429,26 @@ def execute(T_end_cam: np.ndarray,
             return False
         # end if
 
-        cur_T_cam_tag = locate(cam_node=cam_node,
+        curr_T_cam_tag = locate(cam_node=cam_node,
                                locator=locator,
                                debug_level=debug_level)
-        if cur_T_cam_tag is None:
+        if curr_T_cam_tag is None:
             logging.error(f"{PRINT_RED}locate tag failed at reference pose.{PRINT_RESET}")
             return False
         # end if
-        logging.info(f'[4-{refine_cnt}] T_cam_tag: \n{PRINT_GREEN}{cur_T_cam_tag}{PRINT_RESET}')
+        logging.info(f'[4-{refine_cnt}] T_cam_tag: \n{PRINT_GREEN}{curr_T_cam_tag}{PRINT_RESET}')
 
         # 计算定位偏差
         if show_locate_err:
-            pos_err, rot_err = compute_locate_error(reference_T_cam_tag, cur_T_cam_tag)
+            pos_err, rot_err = compute_locate_error(reference_T_cam_tag, curr_T_cam_tag)
             logging.info(f'locate error at reference pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
         # end if
 
         # 计算参考位姿
         target_T_base_end = compute_next_pose(T_end_cam=T_end_cam,
                                               reference_T_cam_tag=reference_T_cam_tag,
-                                              cur_T_base_end=arm.get_pose(),
-                                              cur_T_cam_tag=cur_T_cam_tag)
+                                              curr_T_base_end=arm.get_pose(),
+                                              curr_T_cam_tag=curr_T_cam_tag)
         logging.info(f'[4-{refine_cnt}] reference T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
 
         # 发布将要到达的位姿( 用于可视化 )
@@ -474,25 +474,25 @@ def execute(T_end_cam: np.ndarray,
 
     # 计算定位偏差
     if show_locate_err and debug:
-        cur_T_cam_tag = locate(cam_node=cam_node,
+        curr_T_cam_tag = locate(cam_node=cam_node,
                                locator=locator,
                                debug_level=debug_level)
-        if cur_T_cam_tag is None:
+        if curr_T_cam_tag is None:
             logging.error('locate tag failed.')
             return False
         # end if
-        logging.info(f'T_cam_tag: \n{PRINT_GREEN}{cur_T_cam_tag}{PRINT_RESET}')
+        logging.info(f'T_cam_tag: \n{PRINT_GREEN}{curr_T_cam_tag}{PRINT_RESET}')
 
         # 计算定位偏差
-        pos_err, rot_err = compute_locate_error(reference_T_cam_tag, cur_T_cam_tag)
+        pos_err, rot_err = compute_locate_error(reference_T_cam_tag, curr_T_cam_tag)
         logging.info(f'locate error at reference pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
     # end if
 
-    cur_T_base_end = arm.get_pose()
+    curr_T_base_end = arm.get_pose()
     for idx, delta_T_end in enumerate(delta_T_end_list):
 
         # 计算目标位姿
-        base_T_base_end = cur_T_base_end @ delta_T_end
+        base_T_base_end = curr_T_base_end @ delta_T_end
         logging.info(f'[6-{idx}] target T_base_end: \n{PRINT_GREEN}{base_T_base_end}{PRINT_RESET}')
 
         first_T_base_end = base_T_base_end @ first_T_end
@@ -525,7 +525,7 @@ def execute(T_end_cam: np.ndarray,
         # end if
 
         # 往前戳一点,使夹爪碰到物体
-        is_ok = arm.set_pose(second_T_base_end, move_line=True)
+        is_ok = arm.set_pose(second_T_base_end, move_line=False)  # True
         if not is_ok:
             logging.error(f"{PRINT_RED}move arm to target pose failed.{PRINT_RESET}")
             return False
@@ -729,6 +729,7 @@ if __name__ == '__main__':
         logging.error(f'{PRINT_RED}failed to connect to arm, exiting{PRINT_RESET}')   # 红色打印
         sys.exit(-1)
     # end if
+    arm.set_speed_level(50)
 
     # 设置夹爪开合
     is_ok = arm.set_gripper_dist(0.07)

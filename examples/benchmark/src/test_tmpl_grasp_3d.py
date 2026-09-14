@@ -137,15 +137,15 @@ def read_tmpl_grasp(tmpl_dir: str) -> Dict:
 
 def compute_ready_pose(T_end_cam: np.ndarray,
                        ready_T_cam_model: np.ndarray,
-                       cur_T_base_end: np.ndarray,
-                       cur_T_cam_model: np.ndarray) -> np.ndarray:
+                       curr_T_base_end: np.ndarray,
+                       curr_T_cam_model: np.ndarray) -> np.ndarray:
     """
-    计算机械臂位姿,使得机械臂从当前位姿移动到设定位姿时, cur_T_cam_model = ready_T_cam_model    
+    计算机械臂位姿,使得机械臂从当前位姿移动到设定位姿时, curr_T_cam_model = ready_T_cam_model    
     Args:
         T_end_cam (np.ndarray): 从相机到机械臂末端的变换矩阵, 4*4
         ready_T_cam_model (np.ndarray): 准备阶段从物体到相机的变换矩阵, 4*4
-        cur_T_base_end (np.ndarray): 当前从机械臂末端到基座的变换矩阵, 4*4
-        cur_T_cam_model (np.ndarray): 当前从物体到相机的变换矩阵, 4*4
+        curr_T_base_end (np.ndarray): 当前从机械臂末端到基座的变换矩阵, 4*4
+        curr_T_cam_model (np.ndarray): 当前从物体到相机的变换矩阵, 4*4
     Returns:
         (np.ndarray): 计算得到的机械臂位姿 T_base_end
     """
@@ -153,7 +153,7 @@ def compute_ready_pose(T_end_cam: np.ndarray,
     ready_T_model_cam = inv_tf(ready_T_cam_model)
     T_cam_end = inv_tf(T_end_cam)
 
-    target_T_base_end = cur_T_base_end @ T_end_cam @ cur_T_cam_model @ ready_T_model_cam @ T_cam_end
+    target_T_base_end = curr_T_base_end @ T_end_cam @ curr_T_cam_model @ ready_T_model_cam @ T_cam_end
 
     return target_T_base_end
 # end def compute_ready_pose
@@ -286,24 +286,24 @@ def do_grasp(T_end_cam: np.ndarray,
     # end if
 
     # 匹配物体
-    cur_T_cam_model = match(cam_node=cam_node,
+    curr_T_cam_model = match(cam_node=cam_node,
                             matcher=matcher,
                             debug_level=debug_level)
-    if cur_T_cam_model is None:
+    if curr_T_cam_model is None:
         return False
     # end if
 
-    logging.info(f'match T_cam_model: \n{PRINT_GREEN}{cur_T_cam_model}{PRINT_RESET}')
+    logging.info(f'match T_cam_model: \n{PRINT_GREEN}{curr_T_cam_model}{PRINT_RESET}')
 
     ######## 2. 计算预备位姿 ########
     print()
     logging.info(f'grasp-step [2], {PRINT_BLUE}compute ready pose{PRINT_RESET}')
 
-    cur_T_base_end = arm.get_pose()
+    curr_T_base_end = arm.get_pose()
     target_T_base_end = compute_ready_pose(T_end_cam=T_end_cam,
                                            ready_T_cam_model=ready_T_cam_model,
-                                           cur_T_base_end=cur_T_base_end,
-                                           cur_T_cam_model=cur_T_cam_model)
+                                           curr_T_base_end=curr_T_base_end,
+                                           curr_T_cam_model=curr_T_cam_model)
     logging.info(f'ready T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
 
     target_gripper_dist = grasp_gripper_dist + 0.03  # 预备位姿时先稍微放开一点夹爪,方便检查和移动
@@ -330,8 +330,8 @@ def do_grasp(T_end_cam: np.ndarray,
     # end if
 
     # 移动之前更新临时变量
-    prev_T_cam_model = cur_T_cam_model
-    prev_T_base_end = cur_T_base_end
+    prev_T_cam_model = curr_T_cam_model
+    prev_T_base_end = curr_T_base_end
 
     is_ok = arm.set_pose(target_T_base_end)
     if not is_ok:
@@ -341,20 +341,20 @@ def do_grasp(T_end_cam: np.ndarray,
 
     # 计算定位偏差
     if show_locate_err:
-        cur_T_base_end = arm.get_pose()
-        cur_T_end_base = inv_tf(cur_T_base_end)
-        init_T_cam_model = T_cam_end @ cur_T_end_base @ prev_T_base_end @ T_end_cam @ prev_T_cam_model
+        curr_T_base_end = arm.get_pose()
+        curr_T_end_base = inv_tf(curr_T_base_end)
+        init_T_cam_model = T_cam_end @ curr_T_end_base @ prev_T_base_end @ T_end_cam @ prev_T_cam_model
 
-        cur_T_cam_model = track(cam_node=cam_node,
+        curr_T_cam_model = track(cam_node=cam_node,
                                 matcher=matcher,
                                 init_T_cam_model=init_T_cam_model,
                                 debug_level=debug_level)
-        if cur_T_cam_model is None:
+        if curr_T_cam_model is None:
             logging.error(f"{PRINT_RED}locate model failed at ready pose.{PRINT_RESET}")
             return False
         # end if
 
-        pos_err, rot_err = compute_locate_error(ready_T_cam_model, cur_T_cam_model)
+        pos_err, rot_err = compute_locate_error(ready_T_cam_model, curr_T_cam_model)
         logging.info(f'locate error at ready pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
     # end if
 
@@ -371,31 +371,31 @@ def do_grasp(T_end_cam: np.ndarray,
         # end if
 
         # 跟踪物体
-        cur_T_base_end = arm.get_pose()
-        cur_T_end_base = inv_tf(cur_T_base_end)
-        init_T_cam_model = T_cam_end @ cur_T_end_base @ prev_T_base_end @ T_end_cam @ prev_T_cam_model
+        curr_T_base_end = arm.get_pose()
+        curr_T_end_base = inv_tf(curr_T_base_end)
+        init_T_cam_model = T_cam_end @ curr_T_end_base @ prev_T_base_end @ T_end_cam @ prev_T_cam_model
 
-        cur_T_cam_model = track(cam_node=cam_node,
+        curr_T_cam_model = track(cam_node=cam_node,
                                 matcher=matcher,
                                 init_T_cam_model=init_T_cam_model,
                                 debug_level=debug_level)
-        if cur_T_cam_model is None:
+        if curr_T_cam_model is None:
             logging.error(f"{PRINT_RED}locate model failed at ready pose.{PRINT_RESET}")
             return False
         # end if
-        logging.info(f'track T_cam_model: \n{PRINT_GREEN}{cur_T_cam_model}{PRINT_RESET}')
+        logging.info(f'track T_cam_model: \n{PRINT_GREEN}{curr_T_cam_model}{PRINT_RESET}')
 
         # 计算定位偏差
         if show_locate_err:
-            pos_err, rot_err = compute_locate_error(ready_T_cam_model, cur_T_cam_model)
+            pos_err, rot_err = compute_locate_error(ready_T_cam_model, curr_T_cam_model)
             logging.info(f'locate error at ready pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
         # end if
 
         # 计算预备位姿
         target_T_base_end = compute_ready_pose(T_end_cam=T_end_cam,
                                                ready_T_cam_model=ready_T_cam_model,
-                                               cur_T_base_end=cur_T_base_end,
-                                               cur_T_cam_model=cur_T_cam_model)
+                                               curr_T_base_end=curr_T_base_end,
+                                               curr_T_cam_model=curr_T_cam_model)
         logging.info(f'ready T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
 
         # 发布将要到达的位姿( 用于可视化 )
@@ -420,8 +420,8 @@ def do_grasp(T_end_cam: np.ndarray,
         # end if
 
         # 移动之前更新临时变量
-        prev_T_cam_model = cur_T_cam_model
-        prev_T_base_end = cur_T_base_end
+        prev_T_cam_model = curr_T_cam_model
+        prev_T_base_end = curr_T_base_end
 
         # 移动到预备位置
         is_ok = arm.set_pose(target_T_base_end)
@@ -434,30 +434,30 @@ def do_grasp(T_end_cam: np.ndarray,
     # 达到最大细化次数时,计算抓取位姿
     logging.info('reached max refine count.')
 
-    cur_T_base_end = arm.get_pose()
+    curr_T_base_end = arm.get_pose()
 
     # 计算定位偏差
     if show_locate_err and debug:
         # 跟踪物体
-        cur_T_end_base = inv_tf(cur_T_base_end)
-        init_T_cam_model = T_cam_end @ cur_T_end_base @ prev_T_base_end @ T_end_cam @ prev_T_cam_model
-        cur_T_cam_model = track(cam_node=cam_node,
+        curr_T_end_base = inv_tf(curr_T_base_end)
+        init_T_cam_model = T_cam_end @ curr_T_end_base @ prev_T_base_end @ T_end_cam @ prev_T_cam_model
+        curr_T_cam_model = track(cam_node=cam_node,
                                 matcher=matcher,
                                 init_T_cam_model=init_T_cam_model,
                                 debug_level=debug_level)
-        if cur_T_cam_model is None:
+        if curr_T_cam_model is None:
             logging.error('track model failed.')
             return False
         # end if
-        logging.info(f'track T_cam_model: \n{PRINT_GREEN}{cur_T_cam_model}{PRINT_RESET}')
+        logging.info(f'track T_cam_model: \n{PRINT_GREEN}{curr_T_cam_model}{PRINT_RESET}')
 
         # 计算定位偏差
-        pos_err, rot_err = compute_locate_error(ready_T_cam_model, cur_T_cam_model)
+        pos_err, rot_err = compute_locate_error(ready_T_cam_model, curr_T_cam_model)
         logging.info(f'locate error at ready pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
     # end if
 
     # 计算抓取位姿
-    target_T_base_end = cur_T_base_end @ delta_T_end
+    target_T_base_end = curr_T_base_end @ delta_T_end
     logging.info(f'grasp T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
 
     target_gripper_dist = grasp_gripper_dist + 0.015  # 刚好比物体宽一点,不会碰到其他物体

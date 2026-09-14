@@ -181,8 +181,8 @@ def transform_pose_2d(R_dst_src: np.ndarray,
 
 def compute_delta_end_pose(T_end_cam: np.ndarray,
                            tmpl_dict: Dict,
-                           cur_T_base_end: np.ndarray,
-                           cur_obj_pose_2d: List[float],
+                           curr_T_base_end: np.ndarray,
+                           curr_obj_pose_2d: List[float],
                            z_step: float = 0.05,
                            ) -> np.ndarray:
     """
@@ -191,8 +191,8 @@ def compute_delta_end_pose(T_end_cam: np.ndarray,
     Args:
         T_end_cam (np.ndarray): 从相机到机械臂末端的射影变换矩阵
         tmpl_dict (Dict): 模板数据字典
-        cur_T_base_end (np.ndarray): 当前机械臂末端位姿
-        cur_obj_pose_2d (List[float]): 当前物体在图像上的位姿 [nx, ny, theta], 其中 (nx, ny) 是归一化坐标, theta 是物体相对于相机的朝向角, 单位为弧度
+        curr_T_base_end (np.ndarray): 当前机械臂末端位姿
+        curr_obj_pose_2d (List[float]): 当前物体在图像上的位姿 [nx, ny, theta], 其中 (nx, ny) 是归一化坐标, theta 是物体相对于相机的朝向角, 单位为弧度
         z_step (float): 每次控制机械臂在 z 轴上的移动步长, 单位为米
 
     Returns:
@@ -223,14 +223,14 @@ def compute_delta_end_pose(T_end_cam: np.ndarray,
     next_near_T_base_virtual = next_near_T_base_end @ T_end_virtual
     far_T_base_virtual = far_T_base_end @ T_end_virtual
     next_far_T_base_virtual = next_far_T_base_end @ T_end_virtual
-    cur_T_base_virtual = cur_T_base_end @ T_end_virtual
+    curr_T_base_virtual = curr_T_base_end @ T_end_virtual
 
     # 将物体位姿转换到虚拟相机的归一化坐标系下
     near_virtual_pose_2d = transform_pose_2d(R_virtual_cam, near_obj_pose_2d)
     next_near_virtual_pose_2d = transform_pose_2d(R_virtual_cam, next_near_obj_pose_2d)
     far_virtual_pose_2d = transform_pose_2d(R_virtual_cam, far_obj_pose_2d)
     next_far_virtual_pose_2d = transform_pose_2d(R_virtual_cam, next_far_obj_pose_2d)
-    cur_virtual_pose_2d = transform_pose_2d(R_virtual_cam, cur_obj_pose_2d)
+    curr_virtual_pose_2d = transform_pose_2d(R_virtual_cam, curr_obj_pose_2d)
 
     # 计算 ready 和 detect 两个时刻的平移与归一化坐标增量, 以及它们的比值
     near_z = near_T_base_virtual[2, 3]
@@ -244,7 +244,7 @@ def compute_delta_end_pose(T_end_cam: np.ndarray,
     far_ratio = np.linalg.norm(far_delta_xy) / (np.linalg.norm(far_delta_uv) + 1e-6)    # 平移与归一化坐标增量的比值
 
     # 计算虚拟相机的旋转增量
-    delta_theta = cur_virtual_pose_2d[2] - near_virtual_pose_2d[2]
+    delta_theta = curr_virtual_pose_2d[2] - near_virtual_pose_2d[2]
     while delta_theta > np.pi:
         delta_theta -= 2 * np.pi
     while delta_theta < -np.pi:
@@ -252,19 +252,19 @@ def compute_delta_end_pose(T_end_cam: np.ndarray,
     # end while
     delta_R = transforms3d.axangles.axangle2mat([0, 0, 1], delta_theta)
 
-    # 计算仅旋转后的 cur_virtual_pose_2d[:2]
+    # 计算仅旋转后的 curr_virtual_pose_2d[:2]
     R_2d = delta_R.T[:2, :2]
-    cur_virtual_pose_2d[:2] = R_2d @ cur_virtual_pose_2d[:2]
+    curr_virtual_pose_2d[:2] = R_2d @ curr_virtual_pose_2d[:2]
 
     # 计算虚拟相机的平移增量
-    cur_z = cur_T_base_virtual[2, 3]
-    alpha = (cur_z - near_z) / (far_z - near_z)
+    curr_z = curr_T_base_virtual[2, 3]
+    alpha = (curr_z - near_z) / (far_z - near_z)
     target_ratio = near_ratio + alpha * (far_ratio - near_ratio)
     target_uv = near_virtual_pose_2d[:2] + alpha * (far_virtual_pose_2d[:2] - near_virtual_pose_2d[:2])
-    delta_uv = cur_virtual_pose_2d[:2] - target_uv
+    delta_uv = curr_virtual_pose_2d[:2] - target_uv
     delta_xy = delta_uv * target_ratio
 
-    diff_z = cur_z - near_z
+    diff_z = curr_z - near_z
     if abs(diff_z) > z_step:
         delta_z = z_step * np.sign(diff_z)
     else:
@@ -338,15 +338,15 @@ def do_grasp(T_end_cam: np.ndarray,
             return False
         # end if
 
-        cur_obj_pose_2d = result_list[0].pose_2d
-        logging.info(f'detected obj_pose_2d: {cur_obj_pose_2d}')
+        curr_obj_pose_2d = result_list[0].pose_2d
+        logging.info(f'detected obj_pose_2d: {curr_obj_pose_2d}')
 
         # 计算目标末端位姿增量
-        cur_T_base_end = arm.get_pose()
+        curr_T_base_end = arm.get_pose()
         delta_T_end = compute_delta_end_pose(T_end_cam,
                                              tmpl_dict,
-                                             cur_T_base_end,
-                                             cur_obj_pose_2d)
+                                             curr_T_base_end,
+                                             curr_obj_pose_2d)
         logging.info(f'computed delta_T_end: \n{delta_T_end}')
 
         delta_dist = np.linalg.norm(delta_T_end[0:3, 3])
@@ -362,7 +362,7 @@ def do_grasp(T_end_cam: np.ndarray,
             time.sleep(0.2)  # 如果增量较小, 则先等待一段时间再执行下一个循环, 避免频繁地发送小增量的控制命令
         # end if
 
-        target_T_base_end = cur_T_base_end @ delta_T_end
+        target_T_base_end = curr_T_base_end @ delta_T_end
 
         # 发布目标位姿, 供 rviz 显示
         arm_node.publish_pose(target_T_base_end)
@@ -387,8 +387,8 @@ def do_grasp(T_end_cam: np.ndarray,
         # end if
     # end while
 
-    cur_T_base_end = arm.get_pose()
-    target_T_base_end = cur_T_base_end @ final_T_end
+    curr_T_base_end = arm.get_pose()
+    target_T_base_end = curr_T_base_end @ final_T_end
 
     # 发布目标位姿, 供 rviz 显示
     arm_node.publish_pose(target_T_base_end)

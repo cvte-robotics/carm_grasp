@@ -17,7 +17,7 @@ echo
 # 机械臂索引, 用于区分多机械臂系统
 arm_index=0
 
-ip="192.168.123.11"
+ip="10.42.0.101"
 
 # 相机图像话题列表
 img_topic="/realsense/d405/color/image_rect_raw"
@@ -26,7 +26,7 @@ img_topic="/realsense/d405/color/image_rect_raw"
 
 # 数据保存路径
 # data_dir="${root_dir}/data/g305/calib_handeye"
-data_dir="/home/user/File/TmpData/carm_grasp/20260831/calib_handeye"
+data_dir="/home/user/Work/Public/carm_grasp/tmp/20260911/calib_handeye"
 
 
 ############################################## 可执行程序 ##############################################

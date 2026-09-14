@@ -15,21 +15,21 @@ echo
 ############################################## 参数配置 ##############################################
 
 # 机械臂索引, 用于区分多机械臂系统
-arm_index=1
+arm_index=0
 
 # RGB-D 相机参数文件路径
 # cam_params_path="${root_dir}/demo/data/calib/g305/cam_params.json"
 # cam_params_path="${root_dir}/data/calib/cam_params.json"
-cam_params_path="/home/user/Work/Public/carm_grasp/tmp/auto_collect/d405/calib_handeye/0000/cam_params.json"
+cam_params_path="/home/user/Work/Public/carm_grasp/tmp/20260911/calib_handeye/cam_params.json"
 
 # 手眼标定文件路径
 # calib_handeye_path="${root_dir}/demo/data/calib/g305/calib_handeye.json"
 # calib_handeye_path="${root_dir}/data/calib/calib_handeye.json"
-calib_handeye_path="/home/user/Work/Public/carm_grasp/tmp/auto_collect/d405/calib_handeye/0000/calib_handeye.json"
+calib_handeye_path="/home/user/Work/Public/carm_grasp/tmp/20260911/calib_handeye/calib_handeye.json"
 
 # 模板文件路径 ( 保存或加载 T_cam_board )
 # tmpl_path="${root_dir}/data/calib/verify_handeye_tmpl.json"
-tmpl_path="/home/user/Work/Public/carm_grasp/tmp/data/calib/verify_handeye_tmpl.json"
+tmpl_path="/home/user/Work/Public/carm_grasp/tmp/20260911/verify/tmpl.json"
 
 # 标定板信息: [tag_size( m ), space_size( m ), tag_rows, tag_cols]
 calib_board_info='[0.0352, 0.01056, 6, 6]'
@@ -39,10 +39,10 @@ color_img_topic="/realsense/d405/color/image_rect_raw"
 # color_img_topic="/gemini305/color/image_raw"
 
 # 初始化状态下的末端位姿 [tx, ty, tz, qx, qy, qz, qw]
-init_pose="[0.11283640, -0.37894820, -0.33809095, -0.94943114, -0.26543730, -0.01121556, 0.16732533]"
+init_pose="[0.31988253, 0.59325699, -0.10754468, -0.69977377, -0.12135843, -0.69647585, 0.10251918]"
 
 # 细化次数, 每次细化都会重新定位物体并计算预备位姿
-refine_num=0
+refine_num=2
 
 
 ############################################## 可执行程序 ##############################################
@@ -59,4 +59,4 @@ python3 ${script_dir}/../src/verify_handeye.py \
     --color_img_topic "${color_img_topic}" \
     --init_pose "${init_pose}" \
     --refine_num ${refine_num} \
-    --debug
+    --record

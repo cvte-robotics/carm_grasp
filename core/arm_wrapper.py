@@ -249,7 +249,7 @@ class ArmWrapper:
     def set_pose(self,
                  T_base_end: np.ndarray,
                  move_line: bool = False,
-                 th_pos_err: float = 1.0,
+                 th_pos_err: float = 1.5,
                  th_rot_err: float = 1.0) -> bool:
         """ 
         设置机械臂的位姿        
