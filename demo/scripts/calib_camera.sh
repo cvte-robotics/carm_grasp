@@ -18,8 +18,12 @@ img_dir="${root_dir}/demo/data/collect/g305/calib_camera/cam0"
 # img_dir="${root_dir}/demo/data/collect/d405/calib_camera/cam0"  
 
 
+# 将参数传递给 Python 脚本
+args=(
+    --calib_board_info "${calib_board_info}"
+    --img_dir "${img_dir}"
+)
+
 ############################################## 可执行程序 ##############################################
 
-python3 ${root_dir}/examples/common/src/calib_camera.py \
-    --calib_board_info "${calib_board_info}" \
-    --img_dir "${img_dir}"
+python3 ${root_dir}/examples/common/src/calib_camera.py "${args[@]}" "$@"

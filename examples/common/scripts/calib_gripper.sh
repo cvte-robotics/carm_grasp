@@ -14,6 +14,9 @@ echo
 
 ############################################## 参数配置 ##############################################
 
+# 机械臂 IP 地址
+ip="10.42.0.101"
+
 # 机械臂索引, 用于区分多机械臂系统
 arm_index=0
 
@@ -35,12 +38,17 @@ depth_img_topic="/gemini305/depth/image_raw"
 gripper_size='[0.015,0.005]'  
 
 
+# 将参数传递给 Python 脚本
+args=(
+    --arm_index ${arm_index}
+    --ip "${ip}"
+    --cam_params_path "${cam_params_path}"
+    --calib_gripper_path "${calib_gripper_path}"
+    --color_img_topic "${color_img_topic}"
+    --depth_img_topic "${depth_img_topic}"
+    --gripper_size "${gripper_size}"
+)
+
 ############################################## 可执行程序 ##############################################
 
-python3 ${script_dir}/../src/calib_gripper.py \
-    --arm_index ${arm_index} \
-    --cam_params_path "${cam_params_path}" \
-    --calib_gripper_path "${calib_gripper_path}" \
-    --color_img_topic "${color_img_topic}" \
-    --depth_img_topic "${depth_img_topic}" \
-    --gripper_size "${gripper_size}"
+python3 ${script_dir}/../src/calib_gripper.py "${args[@]}" "$@"

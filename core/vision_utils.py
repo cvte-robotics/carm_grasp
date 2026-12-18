@@ -1,9 +1,32 @@
 """
 视觉定位相关的工具函数和类
+
+主要内容:
+- 点云/深度工具:
+  - rgbd_to_point_cloud(rgb_img, depth_img, intrinsic, depth_range): RGB-D 图像转 Open3D 点云
+  - depth_to_point_cloud(depth_img, intrinsic, depth_range): 深度图转点云
+  - depth_mean_filter(depth_img_list, ...): 多帧深度均值滤波
+- 标定板/标签位姿计算:
+  - compute_locate_error(expected_T, actual_T): 计算定位误差
+  - compute_projective_transformation(src_K, dst_K, src_img, dst_img): 投影变换矩阵
+  - compute_tag_pose_2d(tag): 由 AprilTag 2D 角点计算机械臂/相机下的 2D 位姿 [nx, ny, theta]
+  - compute_tag_mask(tag): 由 AprilTag 生成掩码
+  - compute_tag_corners3d(tag, depth_img, intrinsic, depth_scale): 由深度图估计 AprilTag 角点 3D 坐标
+  - compute_tag_pose(corners3d): 由 3D 角点计算标签位姿 T_cam_tag
+- 类:
+  - ImageUndistorter: 图像去畸变封装（initUndistortRectifyMap 映射缓存），支持图像与点去畸变
+  - TagMatcher2D: 基于 AprilTag 的 2D 定位匹配器（match/draw），适用于平面抓取
+  - TagMatcher3D: 基于 AprilTag 的 3D 定位匹配器（match/track），利用深度信息进行 6DoF 位姿估计
+
+依赖:
+  - OpenCV、NumPy、Open3D、apriltag2
+  - 本工程 core.utils（打印颜色常量）
 """
 
 import os
 import logging
+
+logger = logging.getLogger(__name__)
 import dataclasses
 from typing import List, Dict, Tuple
 
@@ -176,6 +199,7 @@ def compute_locate_error(expected_T_cam_model: np.ndarray,
     # end for
 
     pos_err = np.linalg.norm(delta_pos) * 1000.0  # 位置误差(毫米)
+    logger.info(f"delta_pos: {delta_pos* 1000.0}")
     rot_err = min_delta_deg * 180.0 / np.pi
 
     return pos_err, rot_err  # 返回位置误差(毫米)和角度误差(度)
@@ -215,7 +239,7 @@ def compute_projective_transformation(src_K: np.ndarray,
 
     z = dst_rays[2, :]
     if np.any(z <= 1e-6):
-        logging.error("有 src 的图像角点在旋转后落在 dst 相机的后方(z<=0), 无法投影到 dst 图像平面")
+        logger.error("有 src 的图像角点在旋转后落在 dst 相机的后方(z<=0), 无法投影到 dst 图像平面")
         return None, None, None
     # end if
 
@@ -339,7 +363,7 @@ def compute_tag_corners3d(tag: apriltag2.Tag2D,
 
     # 平面拟合
     plane, inliers = pc.segment_plane(distance_threshold=0.002, ransac_n=6, num_iterations=1000)
-    logging.info(f"plane equation: {plane}, inliers count: {len(inliers)}, inliers ratio: {len(inliers)/len(pc.points)}")
+    logger.info(f"plane equation: {plane}, inliers count: {len(inliers)}, inliers ratio: {len(inliers)/len(pc.points)}")
 
     # 计算角点的空间坐标( 根据平面方程计算 )
     def compute_pt3d(corner: np.ndarray, intrinsic: np.ndarray, plane: np.ndarray) -> np.ndarray:
@@ -454,7 +478,7 @@ class ImageUndistorter:
             )
             self._undistort_maps = [map1, map2]
 
-            logging.info("undistort rectify maps initialized")
+            logger.info("undistort rectify maps initialized")
         # end if
 
         dst_img = cv2.remap(src_img, self._undistort_maps[0], self._undistort_maps[1], interpolation=cv2.INTER_LINEAR)
@@ -551,10 +575,10 @@ class TagMatcher2D:
         self.debug_dir = config.debug_dir
         if self.debug_dir is not None:
             os.makedirs(self.debug_dir, exist_ok=True)  # 确保保存目录存在
-            logging.info(f"debug results will be saved to: {PRINT_GREEN}{self.debug_dir}{PRINT_RESET}")
+            logger.info(f"debug results will be saved to: {PRINT_GREEN}{self.debug_dir}{PRINT_RESET}")
         # end if
 
-        logging.info("TagMatcher2D initialized")
+        logger.info("TagMatcher2D initialized")
     # end def __init__
 
     def match(self,
@@ -576,7 +600,7 @@ class TagMatcher2D:
         # 创建保存匹配结果的目录
         if self.debug_dir is not None and not os.path.exists(result_dir):
             os.makedirs(result_dir, exist_ok=True)
-            logging.info(f"match results will be saved to: {result_dir}")
+            logger.info(f"match results will be saved to: {result_dir}")
         # end if
 
         # 畸变矫正
@@ -712,10 +736,10 @@ class TagMatcher3D:
         self.debug_dir = config.debug_dir
         if self.debug_dir is not None:
             os.makedirs(self.debug_dir, exist_ok=True)  # 确保保存目录存在
-            logging.info(f"debug results will be saved to: {PRINT_GREEN}{self.debug_dir}{PRINT_RESET}")
+            logger.info(f"debug results will be saved to: {PRINT_GREEN}{self.debug_dir}{PRINT_RESET}")
         # end if
 
-        logging.info("TagMatcher3D initialized")
+        logger.info("TagMatcher3D initialized")
     # end def __init__
 
     def match(self,
@@ -739,7 +763,7 @@ class TagMatcher3D:
         # 创建保存匹配结果的目录
         if self.debug_dir is not None and not os.path.exists(result_dir):
             os.makedirs(result_dir, exist_ok=True)
-            logging.info(f"match results will be saved to: {result_dir}")
+            logger.info(f"match results will be saved to: {result_dir}")
         # end if
 
         # 畸变矫正
@@ -770,7 +794,7 @@ class TagMatcher3D:
 
             if self.tag_size is None:
                 self.tag_size = np.linalg.norm(corners3d[0] - corners3d[2]) / math.sqrt(2)  # 根据对角线长度计算边长
-                logging.info(f"tag size estimated to be: {self.tag_size:.4f} m")
+                logger.info(f"tag size estimated to be: {self.tag_size:.4f} m")
             # end if
 
         # end for
@@ -806,7 +830,7 @@ class TagMatcher3D:
         # 创建保存跟踪结果的目录
         if self.debug_dir is not None and not os.path.exists(result_dir):
             os.makedirs(result_dir, exist_ok=True)
-            logging.info(f"track results will be saved to: {result_dir}")
+            logger.info(f"track results will be saved to: {result_dir}")
         # end if
 
         corners3d = np.zeros((4, 3), dtype=np.float32)

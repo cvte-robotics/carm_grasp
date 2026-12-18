@@ -1,5 +1,22 @@
 """
 文件说明: 创建 ROS 节点, 通过话题收集手眼标定数据
+
+主要内容:
+- 类 HandEyeCollectNode(Node):
+  - 订阅图像话题（默认 /camera/color/image_raw）
+  - img_callback: 接收图像，结合当前机械臂状态在满足条件时保存图像与末端位姿
+  - 支持交互控制机械臂模式（位置/拖动）、记录动作模板（可选）、保存 arm_pose.json
+  - 支持眼在手（eye_in_hand）与外置相机两种情况
+- 主流程: 解析参数 → 若 data_dir 已存在则提示确认后清空 → 连接机械臂 → 初始化节点并 spin
+
+命令行参数:
+  --arm_index    机械臂索引（默认 0）
+  --ip           机械臂 IP（默认 10.42.0.101）
+  --color_img_topic  彩色图像话题（默认 /camera/color/image_raw）
+  --data_dir     数据保存目录（必填，存在则提示确认删除）
+  --eye_in_hand  是否为眼在手
+
+依赖: ROS2 (rclpy, cv_bridge, sensor_msgs)、OpenCV、click、本工程 core.arm_wrapper/action_record.save_action
 """
 
 import argparse
@@ -8,6 +25,8 @@ import sys
 import json
 import shutil
 import logging
+
+logger = logging.getLogger(__name__)
 from click import getchar
 
 import cv2
@@ -77,13 +96,18 @@ class HandEyeCollectNode(Node):
         self.is_position_mode = None  # 机械臂是否为位置模式, True: 位置模式, False: 拖动模式
         self.is_finished = False
 
-        logging.info("CollectNode initialized")
+        logger.info("CollectNode initialized")
     # end __init__
 
     def img_callback(self, msg: Image):
 
-        rgb_img = self.bridge.imgmsg_to_cv2(msg, desired_encoding=msg.encoding)
-        bgr_img = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2BGR)
+        encoding = msg.encoding
+        raw_img = self.bridge.imgmsg_to_cv2(msg, desired_encoding=encoding)
+        if encoding == 'bgr8':
+            bgr_img = raw_img
+        else:
+            bgr_img = cv2.cvtColor(raw_img, cv2.COLOR_BGR2RGB)
+        # end if
 
         # 绘制可视化图像
         w = 1280
@@ -123,14 +147,14 @@ class HandEyeCollectNode(Node):
             action_path = os.path.join(self.action_dir, f"{idx}.json")
             save_action(self.arm, action_path)
 
-            logging.info(f"data idx {PRINT_GREEN}{idx}{PRINT_RESET}, img saved to: {img_file}")
-            logging.info(f"{PRINT_GREEN}{p_text}, {q_text}{PRINT_RESET}\n")
+            logger.info(f"data idx {PRINT_GREEN}{idx}{PRINT_RESET}, img saved to: {img_file}")
+            logger.info(f"{PRINT_GREEN}{p_text}, {q_text}{PRINT_RESET}\n")
 
         if key == ord('p') and self.is_finished is False:   # 切换机械臂的模式
             if self.is_position_mode is None:
                 is_ok = self.arm.set_control_mode(ArmWrapper.ControlMode.POSITION)
                 if not is_ok:
-                    logging.error(f"set control mode failed, please check the arm status.")
+                    logger.error(f"set control mode failed, please check the arm status.")
                     exit(1)
                 # end if
 
@@ -140,19 +164,19 @@ class HandEyeCollectNode(Node):
             if self.is_position_mode is True:
                 is_ok = self.arm.set_control_mode(ArmWrapper.ControlMode.TEACH)
                 if not is_ok:
-                    logging.error(f"set drag mode failed, please check the arm status.")
+                    logger.error(f"set drag mode failed, please check the arm status.")
                     exit(1)
                 # end if
                 self.is_position_mode = False
-                logging.info(f"arm mode changed to: {PRINT_YELLOW}TEACH{PRINT_RESET}")
+                logger.info(f"arm mode changed to: {PRINT_YELLOW}TEACH{PRINT_RESET}")
             else:
                 is_ok = self.arm.set_control_mode(ArmWrapper.ControlMode.POSITION)
                 if not is_ok:
-                    logging.error(f"set position mode failed, please check the arm status.")
+                    logger.error(f"set position mode failed, please check the arm status.")
                     exit(1)
                 # end if
                 self.is_position_mode = True
-                logging.info(f"arm mode changed to: {PRINT_YELLOW}POSITION{PRINT_RESET}")
+                logger.info(f"arm mode changed to: {PRINT_YELLOW}POSITION{PRINT_RESET}")
             # end if
 
         elif key == 27 and self.is_finished is False:
@@ -160,7 +184,7 @@ class HandEyeCollectNode(Node):
 
             # 保存结果并退出
             if len(self.arm_pose_list) == 0:
-                logging.warning("no data collected, exiting.")
+                logger.warning("no data collected, exiting.")
                 exit(0)
             # end if
 
@@ -176,7 +200,7 @@ class HandEyeCollectNode(Node):
             with open(self.pose_save_path, 'w') as f:
                 json.dump(result, f, indent=4)
             # end with
-            logging.info(f"all arm pose saved to: {self.pose_save_path}, data num: {len(self.arm_pose_list)}")
+            logger.info(f"all arm pose saved to: {self.pose_save_path}, data num: {len(self.arm_pose_list)}")
 
             exit(0)
 
@@ -188,6 +212,10 @@ class HandEyeCollectNode(Node):
 ######################################################### 主函数 #########################################################
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO,
+                        format='[%(asctime)s.%(msecs)03d][%(levelname)s][%(filename)s:%(lineno)d] %(message)s',
+                        datefmt='%m-%d %H:%M:%S',
+                        force=True)
 
     parser = argparse.ArgumentParser(
         description="手眼标定数据采集节点, 通过话题收集手眼标定数据")
@@ -201,7 +229,7 @@ if __name__ == "__main__":
                         default="10.42.0.101",
                         help="机械臂 IP 地址")
 
-    parser.add_argument("--img_topic",
+    parser.add_argument("--color_img_topic",
                         type=str,
                         default="/camera/color/image_raw",
                         help="图像话题名称")
@@ -219,35 +247,39 @@ if __name__ == "__main__":
 
     arm_index = args.arm_index
     ip = args.ip
-    img_topic = args.img_topic
+    color_img_topic = args.color_img_topic
     data_dir = args.data_dir
     eye_in_hand = args.eye_in_hand
 
     print()
     print(f"arm_index: {PRINT_BLUE}{arm_index} {PRINT_RESET}")
     print(f"ip: {PRINT_BLUE}{ip} {PRINT_RESET}")
-    print(f"img_topic: {PRINT_BLUE}{img_topic} {PRINT_RESET}")
+    print(f"color_img_topic: {PRINT_BLUE}{color_img_topic} {PRINT_RESET}")
     print(f"data_dir: {PRINT_BLUE}{data_dir} {PRINT_RESET}")
     print(f"eye_in_hand: {PRINT_BLUE}{eye_in_hand} {PRINT_RESET}")
     print()
 
     # 如果目录存在, 则删除
     if os.path.exists(data_dir):
-        logging.warning(f"{PRINT_YELLOW}{data_dir} already exists, will remove , press 'y' to continue.{PRINT_RESET}")
+        logger.warning(f"{PRINT_YELLOW}{data_dir} already exists, will remove , press 'y' to continue.{PRINT_RESET}")
         if getchar().lower() != 'y':
-            logging.info("user canceled, exiting.")
+            logger.info("user canceled, exiting.")
             sys.exit(0)
         shutil.rmtree(data_dir)
     # end if
 
     # 初始化机械臂对象
     arm = ArmWrapper(arm_index=arm_index, ip=ip)
+    if not arm.is_connected():
+        logger.error(f"failed to connect to arm with ip: {ip}")
+        exit(1)
+    # end if
 
     # 初始化 ROS2 节点
     rclpy.init()
 
     node = HandEyeCollectNode(
-        img_topic=img_topic,
+        img_topic=color_img_topic,
         arm=arm,
         data_dir=data_dir,
         eye_in_hand=eye_in_hand)

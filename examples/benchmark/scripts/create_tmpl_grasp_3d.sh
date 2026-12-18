@@ -13,16 +13,21 @@ echo
 
 ############################################## 参数配置 ##############################################
 
+# 机械臂 IP 地址
+ip="10.42.0.101"
+
 # 机械臂索引, 用于区分多机械臂系统
 arm_index=0
 
 # RGB-D 相机参数文件路径
-cam_params_path="${root_dir}/demo/data/calib/g305/cam_params.json"
+# cam_params_path="${root_dir}/demo/data/calib/g305/cam_params.json"
 # cam_params_path="${root_dir}/data/calib/cam_params.json" 
+cam_params_path="/home/user/Work/ROS2/src/orbbec/calib_files/Gemini305/rgbd_params.json"
 
 # 手眼标定文件路径
-calib_handeye_path="${root_dir}/demo/data/calib/g305/calib_handeye.json"
+# calib_handeye_path="${root_dir}/demo/data/calib/g305/calib_handeye.json"
 # calib_handeye_path="${root_dir}/data/calib/calib_handeye.json"
+calib_handeye_path="/home/user/File/DataSets/real_datasets/g305/20261123/calib_handeye/0/calib_handeye_advance.json"
 
 # RGB-D 图像话题名称
 color_img_topic="/gemini305/color/image_raw"
@@ -35,12 +40,17 @@ tmpl_dir="${root_dir}/demo/data/benchmark/g305/grasp_3d"
 # tmpl_dir="${root_dir}/data/benchmark/tmpl/grasp_3d"  
 
 
+# 将参数传递给 Python 脚本
+args=(
+    --arm_index ${arm_index}
+    --ip "${ip}"
+    --cam_params_path ${cam_params_path}
+    --calib_handeye_path ${calib_handeye_path}
+    --color_img_topic ${color_img_topic}
+    --depth_img_topic ${depth_img_topic}
+    --tmpl_dir ${tmpl_dir}
+)
+
 ############################################## 可执行程序 ##############################################
 
-python3 ${script_dir}/../src/create_tmpl_grasp_3d.py \
-    --arm_index ${arm_index} \
-    --cam_params_path ${cam_params_path} \
-    --calib_handeye_path ${calib_handeye_path} \
-    --color_img_topic ${color_img_topic} \
-    --depth_img_topic ${depth_img_topic} \
-    --tmpl_dir ${tmpl_dir}
+python3 ${script_dir}/../src/create_tmpl_grasp_3d.py "${args[@]}" "$@"

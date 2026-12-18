@@ -14,6 +14,12 @@ echo
 
 ############################################## 参数配置 ##############################################
 
+# 机械臂索引, 用于区分多机械臂系统
+arm_index=0
+
+# 机械臂 IP 地址
+ip="10.42.0.101"
+
 # # RGB-D 图像话题名称
 # color_img_topic="/realsense/d405/color/image_rect_raw"
 # depth_img_topic="/realsense/d405/aligned_depth_to_color/image_raw"
@@ -55,15 +61,21 @@ detect_pose="[0.23461400, -0.00283822, 0.37560500, -0.98545709, -0.06961281, -0.
 place_pose="[0.06029420, 0.28073100, 0.25423200, 0.72462909, 0.68913908, -0.00001507, 0.00008348]"
 
 
+# 将参数传递给 Python 脚本
+args=(
+    --arm_index ${arm_index}
+    --ip "${ip}"
+    --cam_params_path ${cam_params_path}
+    --calib_handeye_path ${calib_handeye_path}
+    --calib_gripper_path ${calib_gripper_path}
+    --color_img_topic ${color_img_topic}
+    --depth_img_topic ${depth_img_topic}
+    --tmpl_dir ${tmpl_dir}
+    --detect_pose "${detect_pose}"
+    --place_pose "${place_pose}"
+    # --debug
+)
+
 ############################################## 可执行程序 ##############################################
 
-python3 ${root_dir}/examples/benchmark/src/test_tmpl_grasp_3d.py \
-    --cam_params_path ${cam_params_path} \
-    --calib_handeye_path ${calib_handeye_path} \
-    --calib_gripper_path ${calib_gripper_path} \
-    --color_img_topic ${color_img_topic} \
-    --depth_img_topic ${depth_img_topic} \
-    --tmpl_dir ${tmpl_dir} \
-    --detect_pose "${detect_pose}" \
-    --place_pose "${place_pose}" \
-    # --debug
+python3 ${root_dir}/examples/benchmark/src/test_tmpl_grasp_3d.py "${args[@]}" "$@"

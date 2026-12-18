@@ -3,19 +3,25 @@
 core/__pycache__
 examples/__pycache__
 
-data/*
-tmp/
-
-rviz/check.rviz
-
-results
+agent_control/src/segment/__pycache__
+agent_control/src/operation/__pycache__
 
 examples/benchmark/src/__pycache__
 
 examples/common/src/__pycache__
 
-examples/extra/src/__pycache__
+data/*
+
+demo/data/agent_control/sam2_b.pt
+
+rviz/check.rviz
+
+agent_control/runtime
+
+results
 
 ## 下面是一些测试文件和脚本
 
+tmp/
 test
+umi

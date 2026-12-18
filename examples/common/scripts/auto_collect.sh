@@ -14,6 +14,9 @@ echo
 
 ############################################## 参数配置 ##############################################
 
+# 机械臂 IP 地址
+ip="10.42.0.101"
+
 # 机械臂索引, 用于区分多机械臂系统
 arm_index=0
 
@@ -35,12 +38,17 @@ tmpl_dir="${root_dir}/tmp/data/action/calib_handeye"
 data_dir="${root_dir}/tmp/auto_collect/d405/calib_handeye"
 
 
+# 将参数传递给 Python 脚本
+args=(
+    --arm_index ${arm_index}
+    --ip "${ip}"
+    --tmpl_dir "${tmpl_dir}"
+    --img_topic_list "${img_topic_list[@]}"
+    --data_dir "${data_dir}"
+    --enable_loop
+    # --debug
+)
+
 ############################################## 可执行程序 ##############################################
 
-python3 ${script_dir}/../src/auto_collect.py \
-    --arm_index ${arm_index} \
-    --tmpl_dir "${tmpl_dir}" \
-    --img_topic_list "${img_topic_list[@]}" \
-    --data_dir "${data_dir}" \
-    --enable_loop \
-    # --debug
+python3 ${script_dir}/../src/auto_collect.py "${args[@]}" "$@"

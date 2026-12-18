@@ -1,14 +1,32 @@
 """
 通用工具函数和类
+
+主要内容:
+- 终端彩色打印常量: PRINT_RED / PRINT_GREEN / PRINT_YELLOW / PRINT_BLUE / PRINT_RESET
+- 参数处理: reset_empty_str(param)（空字符串转 None，规范化路径）
+- 参数文件读取:
+  - read_cam_params(json_file_path): 读取相机内参 intrinsic 与畸变 distortion
+  - read_rgbd_params(json_file_path): 读取 RGB-D 相机内参、畸变与 depth_scale
+  - read_calib_handeye(json_file_path): 读取手眼标定结果 T_end_cam 及 eye_in_hand 标志
+- 位姿变换工具:
+  - inv_tf(T): 4x4 齐次变换求逆
+  - transform_delta_pose(...): 基于位姿增量计算新位姿
+  - compute_aligned_pose(...): 计算对齐后的位姿
+- 时间/交互工具:
+  - timestamp_to_str(ns): ROS 纳秒时间戳转字符串
+  - debug_key(debug): 调试模式下的按键等待
+  - get_key(): 非阻塞获取单个按键
+  - KeyboardReader: 非阻塞键盘读取类（支持上下文/析构自动恢复终端）
+
+说明: 本模块不在导入时配置 logging，由各入口脚本在 __main__ 中统一调用 logging.basicConfig。
+
+依赖:
+  - OpenCV、NumPy、transforms3d、typing_extensions
 """
 
 import logging
-# 如果还没有配置 logging, 则配置一个默认的 logging 输出到控制台
-if not logging.getLogger().hasHandlers():
-    logging.basicConfig(level=logging.INFO,
-                        format='[%(asctime)s.%(msecs)03d][%(levelname)s][%(filename)s:%(lineno)d] %(message)s',
-                        datefmt='%m-%d %H:%M:%S',
-                        force=True)
+
+logger = logging.getLogger(__name__)
 
 import os
 import sys
@@ -82,23 +100,23 @@ def read_cam_params(json_file_path: str) -> Tuple[List[float], List[float]]:
             - 畸变系数( 可以为空 ) [k1, k2, p1, p2, [k3, [k4 ,k5 ,k6]]]    
     """
 
-    logging.info(f"Try to read camera parameters from: {PRINT_GREEN}{json_file_path}{PRINT_RESET}")
+    logger.info(f"Try to read camera parameters from: {PRINT_GREEN}{json_file_path}{PRINT_RESET}")
     try:
         with open(json_file_path, 'r') as f:
             param = json.load(f)
         # end with
     except Exception as e:
-        logging.error(f"Failed to read camera parameters from {json_file_path}: {e}")
+        logger.error(f"Failed to read camera parameters from {json_file_path}: {e}")
         return None, None
     # end try
 
     # 如果有 serial_number, 打印出来
     if 'serial_number' in param:
-        logging.info(f"camera serial number: {PRINT_GREEN}{param['serial_number']}{PRINT_RESET}")
+        logger.info(f"camera serial number: {PRINT_GREEN}{param['serial_number']}{PRINT_RESET}")
     # end if
 
     if 'intrinsic' not in param:
-        logging.error("JSON file must contain 'intrinsic' field.")
+        logger.error("JSON file must contain 'intrinsic' field.")
         return None, None
     # end if
 
@@ -108,8 +126,8 @@ def read_cam_params(json_file_path: str) -> Tuple[List[float], List[float]]:
     else:
         distortion = None
     # end if
-    logging.info(f"intrinsic: {PRINT_GREEN}{intrinsic}{PRINT_RESET}")
-    logging.info(f"distortion: {PRINT_GREEN}{distortion}{PRINT_RESET}")
+    logger.info(f"intrinsic: {PRINT_GREEN}{intrinsic}{PRINT_RESET}")
+    logger.info(f"distortion: {PRINT_GREEN}{distortion}{PRINT_RESET}")
 
     return intrinsic, distortion
 # end def read_cam_params
@@ -127,23 +145,23 @@ def read_rgbd_params(json_file_path: str) -> Tuple[List[float], List[float], flo
             - 深度缩放系数
     """
 
-    logging.info(f"Try to read RGB-D camera parameters from: {PRINT_GREEN}{json_file_path}{PRINT_RESET}")
+    logger.info(f"Try to read RGB-D camera parameters from: {PRINT_GREEN}{json_file_path}{PRINT_RESET}")
     try:
         with open(json_file_path, 'r') as f:
             param = json.load(f)
         # end with
     except Exception as e:
-        logging.error(f"Failed to read RGB-D camera parameters from {json_file_path}: {e}")
+        logger.error(f"Failed to read RGB-D camera parameters from {json_file_path}: {e}")
         return None, None, None
     # end try
 
     # 如果有 serial_number, 打印出来
     if 'serial_number' in param:
-        logging.info(f"camera serial number: {PRINT_GREEN}{param['serial_number']}{PRINT_RESET}")
+        logger.info(f"camera serial number: {PRINT_GREEN}{param['serial_number']}{PRINT_RESET}")
     # end if
 
     if 'intrinsic' not in param or 'depth_scale' not in param:
-        logging.error("JSON file must contain 'intrinsic' and 'depth_scale' fields.")
+        logger.error("JSON file must contain 'intrinsic' and 'depth_scale' fields.")
         return None, None, None
     # end if
 
@@ -155,9 +173,9 @@ def read_rgbd_params(json_file_path: str) -> Tuple[List[float], List[float], flo
     # end if
     depth_scale = float(param['depth_scale'])
 
-    logging.info(f"intrinsic: {PRINT_GREEN}{intrinsic}{PRINT_RESET}")
-    logging.info(f"distortion: {PRINT_GREEN}{distortion}{PRINT_RESET}")
-    logging.info(f"depth_scale: {PRINT_GREEN}{depth_scale}{PRINT_RESET}")
+    logger.info(f"intrinsic: {PRINT_GREEN}{intrinsic}{PRINT_RESET}")
+    logger.info(f"distortion: {PRINT_GREEN}{distortion}{PRINT_RESET}")
+    logger.info(f"depth_scale: {PRINT_GREEN}{depth_scale}{PRINT_RESET}")
 
     return intrinsic, distortion, depth_scale
 # end def read_rgbd_params
@@ -173,7 +191,7 @@ def read_calib_handeye(json_file_path: str) -> Tuple[np.ndarray, bool]:
     """
 
     if os.path.exists(json_file_path) is False:
-        logging.error(f'Hand-eye calibration file not found: {json_file_path}')
+        logger.error(f'Hand-eye calibration file not found: {json_file_path}')
         return None, None
     # end if
 
@@ -190,18 +208,18 @@ def read_calib_handeye(json_file_path: str) -> Tuple[np.ndarray, bool]:
         t = np.array(calib_dict['T_armbase_cam']["t"], dtype=np.float32)
         eye_in_hand = False
     else:
-        logging.error("JSON file does not contain valid hand-eye calibration data.")
+        logger.error("JSON file does not contain valid hand-eye calibration data.")
         return None, None
     # end if
 
-    T = np.eye(4, dtype=np.float32)
+    T = np.eye(4, dtype=np.float64)
     T[:3, :3] = transforms3d.quaternions.quat2mat(q)
     T[:3, 3] = t
 
     if eye_in_hand:
-        logging.info(f"T_end_cam: \n{PRINT_GREEN}{T}{PRINT_RESET}")
+        logger.info(f"T_end_cam: \n{PRINT_GREEN}{T}{PRINT_RESET}")
     else:
-        logging.info(f"T_base_cam: \n{PRINT_GREEN}{T}{PRINT_RESET}")
+        logger.info(f"T_base_cam: \n{PRINT_GREEN}{T}{PRINT_RESET}")
     # end if
 
     return T, eye_in_hand
@@ -304,7 +322,7 @@ def debug_key(debug: bool) -> bool:
     """
     if debug:
         key = input('press, q: break, other: next step \n')
-        logging.info(f'pressed: [{key}]')
+        logger.info(f'pressed: [{key}]')
         if key == 'q':
             return False
         # end if
@@ -364,7 +382,7 @@ class KeyboardReader:
             pass
     # end def __del__
 
-    def read_key(self):
+    def get(self):
         """
         非阻塞读取单个按键输入, 如果没有按键输入则返回 None
         """

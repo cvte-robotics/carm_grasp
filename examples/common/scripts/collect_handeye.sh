@@ -20,20 +20,25 @@ arm_index=0
 ip="10.42.0.101"
 
 # 相机图像话题列表
-img_topic="/realsense/d405/color/image_rect_raw"
-# img_topic="/gemini305/color/image_raw"
+# color_img_topic="/realsense/d405/color/image_rect_raw"
+# color_img_topic="/gemini305/color/image_raw"
+color_img_topic="/gemini215/color/image_raw"
 
 
 # 数据保存路径
 # data_dir="${root_dir}/data/g305/calib_handeye"
-data_dir="/home/user/Work/Public/carm_grasp/tmp/20260911/calib_handeye"
+data_dir="/home/user/File/DataSets/real_datasets/g215/d3/calib_handeye"
 
+
+# 将参数传递给 Python 脚本
+args=(
+    --arm_index $arm_index
+    --ip "${ip}"
+    --color_img_topic "${color_img_topic}"
+    --data_dir "${data_dir}"
+    --eye_in_hand
+)
 
 ############################################## 可执行程序 ##############################################
 
-python3 ${script_dir}/../src/collect_handeye.py \
-    --arm_index $arm_index \
-    --ip "${ip}" \
-    --img_topic "${img_topic}" \
-    --data_dir "${data_dir}" \
-    --eye_in_hand 
+python3 ${script_dir}/../src/collect_handeye.py "${args[@]}" "$@"

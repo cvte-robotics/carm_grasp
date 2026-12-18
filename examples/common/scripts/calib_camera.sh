@@ -17,8 +17,12 @@ calib_board_info='[0.0352, 0.01056, 6, 6]'
 img_dir="/home/user/Work/Public/carm_grasp/results/auto_collect/calib_handeye/cam0"  
 
 
+# 将参数传递给 Python 脚本
+args=(
+    --calib_board_info "${calib_board_info}"
+    --img_dir "${img_dir}"
+)
+
 ############################################## 可执行程序 ##############################################
 
-python3 ${script_dir}/../src/calib_camera.py \
-    --calib_board_info "${calib_board_info}" \
-    --img_dir "${img_dir}"
+python3 ${script_dir}/../src/calib_camera.py "${args[@]}" "$@"

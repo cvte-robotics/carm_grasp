@@ -1,13 +1,34 @@
 """
-文件说明: 
-    自动收集数据的脚本, 读取给定的机械臂动作模板,依次执行每个模板,并在每个模板的不同阶段保存相应的数据, 包括机械臂状态、相机数据等. 
-    该脚本可以帮助用户快速收集大量的机械臂操作数据, 用于后续的分析和训练.
+文件说明:
+    自动收集数据的脚本, 读取给定的机械臂动作模板, 依次执行每个模板, 并在每个模板的不同阶段保存相应的数据,
+    包括机械臂状态、相机数据等. 该脚本可以帮助用户快速收集大量的机械臂操作数据, 用于后续的分析和训练.
+
+主要内容:
+- run_once(save_dir, action_tmpl_list, arm, cam_node, debug): 单次执行全部动作模板并保存数据
+    * 按动作模板移动机械臂（关节或位姿）
+    * 读取当前末端位姿与相机同步帧（多相机）
+    * 保存图像（cam0, cam1, ...）与位姿到 save_dir
+- run(data_dir, action_tmpl_list, arm, cam_node, debug): 循环执行 run_once，直到失败或用户中断
+- 主流程使用子线程执行采集循环，主线程运行 rclpy.spin 处理相机回调
+
+命令行参数:
+  --arm_index       机械臂索引（默认 0）
+  --ip                 机械臂 IP 地址（默认 10.42.0.101）
+  --tmpl_dir        行动模板目录
+  --img_topic_list  相机图像话题列表（支持多个）
+  --data_dir        数据保存目录
+  --enable_loop     是否循环采集
+  --debug           开启调试模式
+
+依赖: ROS2 (rclpy)、OpenCV、本工程 core.arm_wrapper/cam_ros_utils、action_play.read_action_list
 """
 
 import argparse
 import os
 import sys
 import logging
+
+logger = logging.getLogger(__name__)
 import threading
 import time
 import json
@@ -59,12 +80,12 @@ def run_once(save_dir: str,
         # end if
 
         print()
-        logging.info(f'Executing action [{action_idx}] ...')
+        logger.info(f'Executing action [{action_idx}] ...')
 
         # arm.set_speed_level(100)
         # is_ok = arm.set_joints(first_joints)
         # if not is_ok:
-        #     logging.error(f'{PRINT_RED}failed to move first joints{PRINT_RESET}')
+        #     logger.error(f'{PRINT_RED}failed to move first joints{PRINT_RESET}')
         #     is_all_ok = False
         #     break
         # # end if
@@ -78,19 +99,19 @@ def run_once(save_dir: str,
         if joints is not None:
             is_ok = arm.set_joints(joints)
             if not is_ok:
-                logging.error(f'{PRINT_RED}failed to move joints for action {action_idx}{PRINT_RESET}')
+                logger.error(f'{PRINT_RED}failed to move joints for action {action_idx}{PRINT_RESET}')
                 is_all_ok = False
                 break
             # end if
         elif T_base_end is not None:
             is_ok = arm.set_pose(T_base_end)
             if not is_ok:
-                logging.error(f'{PRINT_RED}failed to move to pose for action {action_idx}{PRINT_RESET}')
+                logger.error(f'{PRINT_RED}failed to move to pose for action {action_idx}{PRINT_RESET}')
                 is_all_ok = False
                 break
             # end if
         else:
-            logging.error(f'{PRINT_RED}no valid action found in action {action_idx}, quit{PRINT_RESET}')
+            logger.error(f'{PRINT_RED}no valid action found in action {action_idx}, quit{PRINT_RESET}')
             is_all_ok = False
             break
         # end if
@@ -104,7 +125,7 @@ def run_once(save_dir: str,
         # 获取图像
         frames = cam_node.get_frames()
         if frames is None:
-            logging.error(f'{PRINT_RED}failed to get frames{PRINT_RESET}')
+            logger.error(f'{PRINT_RED}failed to get frames{PRINT_RESET}')
             is_all_ok = False
             break
         # end if
@@ -126,7 +147,7 @@ def run_once(save_dir: str,
     # end for
 
     if not is_all_ok:
-        logging.error(f'{PRINT_RED}data collection failed, exiting ...{PRINT_RESET}')
+        logger.error(f'{PRINT_RED}data collection failed, exiting ...{PRINT_RESET}')
         return False
     # end if
 
@@ -138,7 +159,7 @@ def run_once(save_dir: str,
         json.dump(pose_dict, f, indent=4)
     # end if
 
-    logging.info(f'{PRINT_GREEN}data collection completed successfully!{PRINT_RESET}')
+    logger.info(f'{PRINT_GREEN}data collection completed successfully!{PRINT_RESET}')
 
     return True
 
@@ -158,12 +179,12 @@ def run(data_dir: str,
             break
         # end if
 
-        logging.info(f'{PRINT_GREEN}start executing loop {loop_idx} ...{PRINT_RESET}')
+        logger.info(f'{PRINT_GREEN}start executing loop {loop_idx} ...{PRINT_RESET}')
 
         save_dir = os.path.join(data_dir, f'{loop_idx:04d}')
         is_ok = run_once(save_dir, action_tmpl_list, arm, cam_node, debug)
         if not is_ok:
-            logging.error(f'{PRINT_RED}failed to execute loop {loop_idx}, exiting ...{PRINT_RESET}')
+            logger.error(f'{PRINT_RED}failed to execute loop {loop_idx}, exiting ...{PRINT_RESET}')
             break
         # end if
 
@@ -175,6 +196,10 @@ def run(data_dir: str,
 ######################################################### 主函数 #########################################################
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO,
+                        format='[%(asctime)s.%(msecs)03d][%(levelname)s][%(filename)s:%(lineno)d] %(message)s',
+                        datefmt='%m-%d %H:%M:%S',
+                        force=True)
 
     parser = argparse.ArgumentParser(
         description="自动数据采集")
@@ -184,6 +209,12 @@ if __name__ == '__main__':
         type=int,
         default=0,
         help="机械臂索引, 用于区分多机械臂系统")
+
+    parser.add_argument(
+        "--ip",
+        type=str,
+        default="10.42.0.101",
+        help="机械臂 IP 地址")
 
     parser.add_argument(
         "--tmpl_dir",
@@ -213,6 +244,7 @@ if __name__ == '__main__':
 
     args = parser.parse_args()
     arm_index = args.arm_index
+    ip = args.ip
     tmpl_dir = args.tmpl_dir
     img_topic_list = args.img_topic_list
     data_dir = args.data_dir
@@ -221,6 +253,7 @@ if __name__ == '__main__':
 
     print()
     print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f'arm ip: {PRINT_BLUE}{ip}{PRINT_RESET}')
     print(f'tmpl_dir: {PRINT_BLUE}{tmpl_dir}{PRINT_RESET}')
     print(f"img_topic_list: {PRINT_BLUE}{img_topic_list}{PRINT_RESET}")
     print(f"data_dir: {PRINT_BLUE}{data_dir}{PRINT_RESET}")
@@ -231,14 +264,14 @@ if __name__ == '__main__':
     # 读取模板文件
     action_tmpl_list = read_action_list(tmpl_dir)
     if len(action_tmpl_list) == 0:
-        logging.warning(f'{PRINT_YELLOW}no valid tmpl found in tmpl_dir: {tmpl_dir}{PRINT_RESET}')
+        logger.warning(f'{PRINT_YELLOW}no valid tmpl found in tmpl_dir: {tmpl_dir}{PRINT_RESET}')
         exit(1)
     # end if
 
     # 创建机械臂对象
-    arm = ArmWrapper(arm_index=arm_index)
+    arm = ArmWrapper(ip=ip, arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')
+        logger.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')
         exit(1)
     # end if
 
@@ -248,7 +281,7 @@ if __name__ == '__main__':
     # # 切换到位置力控制模式, 以便在执行模板时能够适当顺应环境, 避免碰撞
     # is_ok = arm.set_control_mode(ArmWrapper.ControlMode.PF)
     # if not is_ok:
-    #     logging.error(f'{PRINT_RED}failed to switch to [position force] mode{PRINT_RESET}')
+    #     logger.error(f'{PRINT_RED}failed to switch to [position force] mode{PRINT_RESET}')
     #     exit(1)
     # # end if
 
@@ -266,11 +299,11 @@ if __name__ == '__main__':
     try:
         rclpy.spin(cam_node)
     except KeyboardInterrupt:
-        logging.warning('interrupted by user (Ctrl+C)')
+        logger.warning('interrupted by user (Ctrl+C)')
     finally:
 
         # 回到初始位置
-        arm.set_joints(arm.init_joints)
+        arm.set_joints(arm.zero_joints)
 
         thd_run.join()
         cam_node.destroy_node()

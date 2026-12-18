@@ -11,7 +11,7 @@ echo
 ############################################## 参数配置 ##############################################
 
 # 相机内参文件路径
-cam_param_path="${root_dir}/demo/data/calib/g305/cam_params.json"  
+cam_params_path="${root_dir}/demo/data/calib/g305/cam_params.json"  
 
 # 标定板信息: [tag_size( m ), space_size( m ), tag_rows, tag_cols]
 calib_board_info='[0.0352, 0.01056, 6, 6]'  
@@ -23,10 +23,14 @@ img_dir="${root_dir}/demo/data/collect/g305/calib_handeye/cam0"
 arm_pose_path="${root_dir}/demo/data/collect/g305/calib_handeye/arm_pose.json"  
 
 
+# 将参数传递给 Python 脚本
+args=(
+    --cam_params_path "${cam_params_path}"
+    --calib_board_info "${calib_board_info}"
+    --img_dir "${img_dir}"
+    --arm_pose_path "${arm_pose_path}"
+)
+
 ############################################## 可执行程序 ##############################################
 
-python3 ${root_dir}/examples/common/src/calib_handeye.py \
-    --cam_param_path "${cam_param_path}" \
-    --calib_board_info "${calib_board_info}" \
-    --img_dir "${img_dir}" \
-    --arm_pose_path "${arm_pose_path}"
+python3 ${root_dir}/examples/common/src/calib_handeye.py "${args[@]}" "$@"

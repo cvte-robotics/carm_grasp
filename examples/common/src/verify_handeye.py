@@ -1,68 +1,72 @@
 # -*- coding: utf-8 -*-
 """
-功能说明: 手眼标定验证工具
+功能说明: 手眼标定交互式验证工具
 
-本脚本用于验证手眼标定结果 ( T_end_cam ) 的准确性。核心思路是:
-  1. 通过相机定位标定板, 获取 T_cam_board ( 相机到标定板的变换矩阵 )
-  2. 利用手眼标定矩阵 T_end_cam 和 T_cam_board, 计算机械臂应到达的目标位姿
-  3. 驱动机械臂移动到目标位姿, 观察末端是否准确抵达标定板上的预期位置
+验证眼在手标定结果 T_end_cam（相机到机械臂末端）的准确性：
+  1. 保持标定板相对基座固定，按 i 记录参考图像、机械臂末端位姿和标定板位姿 T_cam_board
+  2. 移动机械臂后按 c，根据参考状态预测当前 T_cam_board，并与当前图像定位结果比较，
+     输出旋转误差（度）和平移误差（毫米），同时保存角点对比图像（蓝色：实测角点，红色：预测角点）
+  3. 按 m 切换机械臂 POSITION / TEACH 模式，按 Esc 退出
+  4. 调试图像保存到 results/calib/verify_handeye（init.png / curr.png / diff.png），重复操作会覆盖同名文件
 
-支持两种运行模式:
-  - 录制模式 ( --record ): 在当前相机视角下定位标定板, 将 T_cam_board 保存为模板文件, 作为后续验证的目标值
-  - 验证模式 ( 默认 ): 加载已录制的模板 T_cam_board, 循环执行 "回到初始位姿 -> 定位标定板 -> 计算并移动
-    到预备位姿 -> 可选迭代细化 -> 移动到最终位姿" 的流程, 以验证手眼标定精度
+实现原理:
+  参考状态给出固定的 T_base_board = T_base_end_ref @ T_end_cam @ T_cam_board_ref；
+  根据当前末端位姿预测 T_cam_board_pred = inv(T_base_end_curr @ T_end_cam) @ T_base_board，
+  再与当前图像定位结果计算旋转误差和平移误差。
+  利用相机内参与畸变参数将标定板三维角点投影到当前图像，直观展示标定偏差。
 
-关键流程 ( 验证模式 ):
-  step [1] 初次定位标定板
-  step [2] 计算预备位姿 ( 预备位姿在最终位姿上方 2cm, 避免碰撞 )
-  step [3] 移动到预备位置
-  step [4-N] ( 可选 ) 迭代细化: 重新定位标定板并修正预备位姿, 重复 refine_num 次
-  step [6] 从预备位姿沿直线移动到最终位姿
+主要内容:
+- 类 Locator: 标定板定位器
+  - locate(color_img) -> T_cam_board：检测 AprilTag 并定位标定板
+  - run(color_img) -> dict：返回 {"T_cam_board", "tag2d_list"}（失败返回 {}）
+  - locate_via_ros(cam_node, timeout_sec) -> T_cam_board：经 ROS 话题获取图像后定位
+- 类 HandEyeVerifyNode(Node): 交互式验证 ROS2 节点
+  - img_callback(msg): 显示图像并处理按键（i 记录参考 / c 对比验证 / m 切换模式 / Esc 退出）
+  - draw_diff(bgr_img, curr_tag2d_list, pred_T_cam_board): 投影预测角点并绘制对比图
 
-依赖:
-  - ROS2 ( rclpy )
-  - apriltag2 ( 标定板检测与定位 )
-  - 本工程 core 模块 ( arm_wrapper, cam_ros_utils, arm_ros_utils, vision_utils 等 )
+命令行参数:
+  --arm_index           机械臂索引（默认 0）
+  --ip                  机械臂 IP（默认 10.42.0.101）
+  --cam_params_path     相机参数 JSON 路径（必填，内含 intrinsic / distortion）
+  --calib_handeye_path  手眼标定 JSON 路径（必填，读取 T_armend_cam）
+  --calib_board_info    标定板信息 [tag_size, space_size, tag_rows, tag_cols]（必填）
+  --color_img_topic     RGB 图像 ROS2 话题（必填）
+  --debug_dir           调试图像保存目录（默认 <项目根目录>/results/calib/verify_handeye）
+
+依赖: ROS2 (rclpy, cv_bridge, sensor_msgs)、apriltag2、OpenCV、transforms3d、本工程 core 模块
 """
 
-import rclpy
-
-import logging
 import argparse
+import json
+import logging
 import os
 import sys
-import time
-import json
-import threading
-from typing_extensions import List
+from typing import List
 
+import cv2
 import numpy as np
+import transforms3d
+
+import rclpy
+from rclpy.node import Node
+from rclpy.executors import ExternalShutdownException
+from sensor_msgs.msg import Image
+from cv_bridge import CvBridge
 
 import apriltag2
 
-# 导入本工程的模块
+logger = logging.getLogger(__name__)
 
+# 导入本工程的模块
 code_dir = os.path.dirname(os.path.realpath(__file__))
 root_dir = os.path.normpath(f'{code_dir}/../../../')
 sys.path.append(root_dir)
 
 from core.utils import (
     PRINT_GREEN, PRINT_YELLOW, PRINT_BLUE, PRINT_RED, PRINT_RESET,
-    debug_key,
     read_cam_params, read_calib_handeye, inv_tf
 )
-
 from core.arm_wrapper import ArmWrapper
-
-from core.arm_ros_utils import TargetArmNode
-
-from core.cam_ros_utils import (
-    CamNode,
-)
-
-from core.vision_utils import (
-    compute_locate_error
-)
 
 
 ######################################################### 类定义 #########################################################
@@ -94,7 +98,7 @@ class Locator:
             cols=calib_board_info[3]
         )
 
-        self.detector = apriltag2.Detector(tag_family='tag36h11')
+        self.detector = apriltag2.Detector(tag_family='tag36h11', black_border=2)
     # end def __init__
 
     def locate(self, color_img: np.ndarray) -> np.ndarray:
@@ -108,7 +112,7 @@ class Locator:
 
         tag2d_list = self.detector.detect(color_img, -1.0)
         if len(tag2d_list) == 0:
-            logging.warning(f'{PRINT_YELLOW}no tag detected in the image{PRINT_RESET}')
+            logger.warning(f'{PRINT_YELLOW}no tag detected in the image{PRINT_RESET}')
             return None
         # end if
 
@@ -119,18 +123,46 @@ class Locator:
             D=self.D
         )
         if T_cam_board is None:
-            logging.error(f"{PRINT_RED}failed to locate calibration board.{PRINT_RESET}")
+            logger.error(f"{PRINT_RED}failed to locate calibration board.{PRINT_RESET}")
             return None
         # end if
 
         return T_cam_board
     # end def locate
 
-    def locate_via_ros(self, cam_node: CamNode, timeout_sec: float = 5.0) -> np.ndarray:
+    def run(self, color_img: np.ndarray) -> dict:
+        """
+        检测并定位标定板, 返回定位结果与检测到的 2D 标签
+        Args:
+            color_img (np.ndarray): 彩色图像
+        Returns:
+            dict: 失败返回 {}; 成功返回 {"T_cam_board": np.ndarray, "tag2d_list": List[Tag2D]}
+        """
+        tag2d_list = self.detector.detect(color_img, -1.0)
+        if len(tag2d_list) == 0:
+            logger.warning(f'{PRINT_YELLOW}no tag detected in the image{PRINT_RESET}')
+            return {}
+        # end if
+
+        T_cam_board = apriltag2.locate_calib_board(
+            tag2d_list=tag2d_list,
+            tag3d_list=self.tag3d_list,
+            K=self.K,
+            D=self.D
+        )
+        if T_cam_board is None:
+            logger.error(f"{PRINT_RED}failed to locate calibration board.{PRINT_RESET}")
+            return {}
+        # end if
+
+        return {"T_cam_board": T_cam_board, "tag2d_list": tag2d_list}
+    # end def run
+
+    def locate_via_ros(self, cam_node, timeout_sec: float = 5.0) -> np.ndarray:
         """
         通过 ROS2 图像话题定位标定板
         Args:
-            cam_node (CamNode): 相机节点
+            cam_node: 相机节点
             timeout_sec (float): 超时时间, 单位秒
         Returns:
             T_cam_board (np.ndarray): 相机到标定板的变换矩阵, 4*4 , 如果定位失败返回 None
@@ -139,7 +171,7 @@ class Locator:
         # 获取图像
         frame_list = cam_node.get_frames(timeout_sec=timeout_sec)
         if frame_list is None:
-            logging.error(f'{PRINT_RED}failed to get images{PRINT_RESET}')
+            logger.error(f'{PRINT_RED}failed to get images{PRINT_RESET}')
             return None
         # end if
 
@@ -150,328 +182,247 @@ class Locator:
 # end class Locator
 
 
-######################################################### 函数定义 #########################################################
+class HandEyeVerifyNode(Node):
+    """手眼标定交互式验证 ROS2 节点"""
 
+    def __init__(self,
+                 img_topic: str,
+                 arm: ArmWrapper,
+                 locator: Locator,
+                 T_end_cam: np.ndarray,
+                 debug_dir: str):
+        """
+        Args:
+            img_topic (str): 图像话题名称
+            arm (ArmWrapper): 机械臂封装对象
+            locator (Locator): 标定板定位器
+            T_end_cam (np.ndarray): 从相机到机械臂末端的位姿矩阵, shape为(4, 4)
+            debug_dir (str): 调试信息保存目录
+        """
+        super().__init__('handeye_verify_node')
 
-def compute_next_pose(T_end_cam: np.ndarray,
-                      tmpl_T_cam_board: np.ndarray,
-                      curr_T_base_end: np.ndarray,
-                      curr_T_cam_board: np.ndarray) -> np.ndarray:
-    """
-    计算机械臂位姿,使得机械臂从当前位姿移动到设定位姿时, curr_T_cam_board = tmpl_T_cam_board    
-    Args:
-        T_end_cam (np.ndarray): 从相机到机械臂末端的变换矩阵, 4*4
-        tmpl_T_cam_board (np.ndarray): 模板:从标定板到相机的变换矩阵, 4*4
-        curr_T_base_end (np.ndarray): 当前从机械臂末端到基座的变换矩阵, 4*4
-        curr_T_cam_board (np.ndarray): 当前从标定板到相机的变换矩阵, 4*4
-    Returns:
-        (np.ndarray): 计算得到的机械臂位姿 T_base_end
-    """
+        self.arm = arm
+        self.locator = locator
+        self.T_end_cam = T_end_cam
 
-    tmpl_T_board_cam = inv_tf(tmpl_T_cam_board)
-    T_cam_end = inv_tf(T_end_cam)
+        self.debug_dir = debug_dir
+        os.makedirs(self.debug_dir, exist_ok=True)
 
-    target_T_base_end = curr_T_base_end @ T_end_cam @ curr_T_cam_board @ tmpl_T_board_cam @ T_cam_end
+        self.bridge = CvBridge()
 
-    return target_T_base_end
-# end def compute_next_pose
+        self.img_sub = self.create_subscription(
+            Image,
+            img_topic,
+            self.img_callback,
+            1)
 
+        self.prev_img = None
+        self.prev_T_base_end = None
+        self.prev_T_cam_board = None
 
-def verify(T_end_cam: np.ndarray,
-           tmpl_T_cam_board: np.ndarray,
-           locator: Locator,
-           arm: ArmWrapper,
-           cam_node: CamNode,
-           arm_node: TargetArmNode,
-           refine_num: int,
-           debug: bool = False) -> bool:
-    """
-    验证机械臂是否能够从当前位姿移动到目标位姿, 并在移动过程中进行物体跟踪和位姿细化
-    Args:
-        T_end_cam (np.ndarray): 从相机到机械臂末端的变换矩阵, 4*4
-        tmpl_T_cam_board (np.ndarray): 模板: 从相机到标定板的变换矩阵, 4*4
-        locator (Locator): 标定板定位器
-        arm (ArmWrapper): 机械臂
-        cam_node (CamNode): 相机节点
-        arm_node (TargetArmNode): 机械臂目标节点
-        refine_num (int): 位姿细化次数, 每次细化都会重新定位物体并计算预备位姿
-        debug (bool): 是否启用调试模式, 启用后会在每个步骤等待用户按键确认, 并显示更多日志信息
-    Returns:
-        (bool): 执行结果, False: 任务失败; True: 任务成功
-    """
+        self.is_position_mode = None  # 机械臂是否为位置模式, True: 位置模式, False: 拖动模式
 
-    show_locate_err = True  # 是否显示定位误差
+        logger.info(f"{PRINT_GREEN}HandEyeVerifyNode initialized.{PRINT_RESET}")
+        logger.info(f"use keys: i -> record reference, c -> compare, m -> toggle POSITION/TEACH, Esc -> quit")
+    # end def __init__
 
-    ######## 1. 初次定位标定板 ########
-    print()
-    logging.info(f'step [1], {PRINT_BLUE}locate calibration board{PRINT_RESET}')
-    if not debug_key(debug):
-        return False
-    # end if
+    def img_callback(self, msg: Image):
 
-    curr_T_cam_board = locator.locate_via_ros(cam_node=cam_node)
-    if curr_T_cam_board is None:
-        return False
-    # end if
+        encoding = msg.encoding
+        assert encoding in ['bgr8', 'rgb8'], "Input image must be in 'bgr8' or 'rgb8' format."
 
-    logging.info(f'T_cam_board: \n{PRINT_GREEN}{curr_T_cam_board}{PRINT_RESET}')
-
-    ######## 2. 计算最终位姿 ########
-    print()
-    logging.info(f'step [2], {PRINT_BLUE}compute final pose{PRINT_RESET}')
-
-    curr_T_base_end = arm.get_pose()
-    target_T_base_end = compute_next_pose(T_end_cam=T_end_cam,
-                                          tmpl_T_cam_board=tmpl_T_cam_board,
-                                          curr_T_base_end=curr_T_base_end,
-                                          curr_T_cam_board=curr_T_cam_board)
-    logging.info(f'final T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
-
-    # 发布将要到达的位姿( 用于可视化 )
-    arm_node.publish_pose(target_T_base_end)
-
-    ######## 3. 移动到最终位置 ########
-    print()
-    logging.info(f'step [3], {PRINT_BLUE}move to final pose{PRINT_RESET}')
-    if not debug_key(debug):
-        return False
-    # end if
-
-    is_ok = arm.set_pose(target_T_base_end)
-    if not is_ok:
-        logging.error(f"{PRINT_RED}move arm to final pose failed.{PRINT_RESET}")
-        return False
-    # end if
-
-    # 计算定位偏差
-    if show_locate_err:
-        curr_T_cam_board = locator.locate_via_ros(cam_node=cam_node)  # 定位标定板
-        if curr_T_cam_board is None:
-            return False
+        img = self.bridge.imgmsg_to_cv2(msg, desired_encoding=encoding)
+        if encoding == 'bgr8':
+            bgr_img = img.copy()
+        else:
+            bgr_img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
         # end if
 
-        pos_err, rot_err = compute_locate_error(tmpl_T_cam_board, curr_T_cam_board)
-        logging.info(f'locate error at ready pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
-    # end if
+        # 显示图像并等待键盘输入
+        cv2.imshow("img", bgr_img)
+        key = cv2.waitKey(20)
 
-    ######## 迭代细化最终位姿 ########
-    refine_cnt = 0
-    while refine_cnt < refine_num:
-        refine_cnt += 1
+        if key == ord('i'):   # 记录参考状态
+            print()
+            locate_result = self.locator.run(bgr_img)
+            T_cam_board = locate_result.get("T_cam_board", None)
+            if T_cam_board is None:
+                logger.error("Failed to locate calibration board.")
+                return
+            # end if
 
-        ######## 4. 定位标定板并计算最终位姿 ########
-        print()
-        logging.info(f'step [4-{refine_cnt}] , {PRINT_BLUE}locate calibration board{PRINT_RESET}')
-        if not debug_key(debug):
-            return False
+            logger.info(f"init T_cam_board:\n{PRINT_GREEN}{T_cam_board}{PRINT_RESET}\n")
+
+            self.prev_img = bgr_img
+            self.prev_T_base_end = self.arm.get_pose()
+            self.prev_T_cam_board = T_cam_board
+
+            img_file = os.path.join(self.debug_dir, "init.png")
+            cv2.imwrite(img_file, bgr_img)
+            logger.info(f"init img saved to: {img_file}")
         # end if
 
-        curr_T_cam_board = locator.locate_via_ros(cam_node=cam_node)  # 定位标定板
-        if curr_T_cam_board is None:
-            return False
-        # end if
-        logging.info(f'T_cam_board: \n{PRINT_GREEN}{curr_T_cam_board}{PRINT_RESET}')
+        elif key == ord('c'):   # 对比验证
+            print()
+            if self.prev_T_cam_board is None:
+                logger.warning(f"{PRINT_YELLOW}no reference state, press 'i' first.{PRINT_RESET}")
+                return
+            # end if
 
-        # 计算定位偏差
-        if show_locate_err:
-            pos_err, rot_err = compute_locate_error(tmpl_T_cam_board, curr_T_cam_board)
-            logging.info(f'locate error at final pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
-        # end if
+            locate_result = self.locator.run(bgr_img)
+            curr_T_cam_board = locate_result.get("T_cam_board", None)
+            if curr_T_cam_board is None:
+                logger.error("Failed to locate calibration board.")
+                return
+            # end if
 
-        # 计算预备位姿
-        curr_T_base_end = arm.get_pose()
-        target_T_base_end = compute_next_pose(T_end_cam=T_end_cam,
-                                              tmpl_T_cam_board=tmpl_T_cam_board,
-                                              curr_T_base_end=curr_T_base_end,
-                                              curr_T_cam_board=curr_T_cam_board)
-        logging.info(f'final T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
+            logger.info(f"curr T_cam_board:\n{PRINT_GREEN}{curr_T_cam_board}{PRINT_RESET}\n")
 
-        # 发布将要到达的位姿( 用于可视化 )
-        arm_node.publish_pose(target_T_base_end)
+            curr_T_base_end = self.arm.get_pose()
+            pred_T_cam_board = inv_tf(curr_T_base_end @ self.T_end_cam) @ self.prev_T_base_end @ self.T_end_cam @ self.prev_T_cam_board
 
-        ######## 5. 再次移动到最终位姿 ########
-        print()
-        logging.info(f'step [5-{refine_cnt}] , {PRINT_BLUE}move to ready pose again{PRINT_RESET}')
-        if not debug_key(debug):
-            return False
-        # end if
+            logger.info(f"pred T_cam_board:\n{PRINT_GREEN}{pred_T_cam_board}{PRINT_RESET}\n")
 
-        is_ok = arm.set_pose(target_T_base_end)
-        if not is_ok:
-            logging.error(f"{PRINT_RED}move arm to ready pose failed.{PRINT_RESET}")
-            return False
-        # end if
+            delta_R = pred_T_cam_board[:3, :3] @ curr_T_cam_board[:3, :3].T
+            delta_angle = transforms3d.axangles.mat2axangle(delta_R)[1] * 180.0 / np.pi  # 旋转角度
 
-        logging.info(f'refine count: {refine_cnt}/{refine_num}')
-    # end while
+            delta_t = pred_T_cam_board[:3, 3] - curr_T_cam_board[:3, 3]
+            delta_pos = np.linalg.norm(delta_t) * 1000.0  # 平移距离变化, 单位: mm
+            logger.info(f"delta angle(deg): {PRINT_GREEN}{delta_angle:.2f}{PRINT_RESET}, "
+                        f"delta position(mm): {PRINT_GREEN}{delta_pos:.2f}{PRINT_RESET}, "
+                        f"delta translation(mm): {PRINT_GREEN}{delta_t*1000.0}{PRINT_RESET}")
 
-    # 迭代细化后计算定位偏差
-    if show_locate_err and debug and refine_cnt > 0:
-        curr_T_cam_board = locator.locate_via_ros(cam_node=cam_node)  # 定位标定板
-        if curr_T_cam_board is None:
-            return False
-        # end if
-        logging.info(f'track T_cam_board: \n{PRINT_GREEN}{curr_T_cam_board}{PRINT_RESET}')
+            img_file = os.path.join(self.debug_dir, "curr.png")
+            cv2.imwrite(img_file, bgr_img)
+            logger.info(f"curr img saved to: {img_file}")
 
-        # 计算定位偏差
-        pos_err, rot_err = compute_locate_error(tmpl_T_cam_board, curr_T_cam_board)
-        logging.info(f'locate error at final pose, pos_err(mm): {pos_err:.2f}, rot_err(deg): {rot_err:.2f}')
-    # end if
-
-    ######## 6. 抵达 ########
-
-    # 沿着末端坐标系 Z 轴方向移动 2 cm 到达最终位姿
-    delta_T_end = np.eye(4, dtype=np.float32)
-    delta_T_end[2, 3] = 0.023
-    curr_T_base_end = arm.get_pose()
-    target_T_base_end = curr_T_base_end @ delta_T_end
-    logging.info(f'final T_base_end: \n{PRINT_GREEN}{target_T_base_end}{PRINT_RESET}')
-
-    # 发布将要到达的位姿( 用于可视化 )
-    arm_node.publish_pose(target_T_base_end)
-
-    print()
-    logging.info(f'step [6] , {PRINT_BLUE}move to final pose{PRINT_RESET}')
-    if not debug_key(debug):
-        return False
-    # end if
-
-    # 移动到抓取位姿
-    is_ok = arm.set_pose(target_T_base_end, move_line=False)
-    if not is_ok:
-        logging.error(f"{PRINT_RED}move arm to final pose failed.{PRINT_RESET}")
-        return False
-    # end if
-
-    return True
-# end def verify
-
-
-def run(init_T_base_end: np.ndarray,
-        T_end_cam: np.ndarray,
-        tmpl_T_cam_board: np.ndarray,
-        locator: Locator,
-        arm: ArmWrapper,
-        cam_node: CamNode,
-        arm_node: TargetArmNode,
-        refine_num: int,
-        debug: bool = False,
-        stop_event: threading.Event = None):
-    """
-    循环执行验证
-    Args:
-        T_end_cam (np.ndarray): 从相机到机械臂末端的变换矩阵, 4*4
-        tmpl_T_cam_board (np.ndarray): 最终从相机到标定板的变换矩阵, 4*4
-        locator (Locator): 定位器
-        arm (ArmWrapper): 机械臂包装器
-        cam_node (CamNode): 相机节点
-        arm_node (TargetArmNode): 机械臂节点
-        refine_num (int): 位姿细化次数
-        debug (bool): 是否开启调试模式
-        stop_event (threading.Event): 停止事件, 正常结束时设置此事件以通知主线程退出 spin 循环
-    """
-
-    while rclpy.ok():
-
-        print(f"\n{PRINT_GREEN}start loop {PRINT_RESET}")
-
-        logging.info(f"{PRINT_GREEN}try move arm to init pose...{PRINT_RESET}")
-        if not debug_key(True):
-            return False
+            self.draw_diff(bgr_img.copy(), locate_result.get("tag2d_list", []), pred_T_cam_board)
         # end if
 
-        # is_ok = arm.set_pose(init_T_base_end)
-        # if not is_ok:
-        #     logging.error(f"{PRINT_RED}move arm to init pose failed, try again.{PRINT_RESET}")
-        #     break
-        # # end if
+        elif key == ord('m'):   # 切换机械臂的控制模式
+            print()
 
-        is_ok = verify(T_end_cam=T_end_cam,
-                       tmpl_T_cam_board=tmpl_T_cam_board,
-                       locator=locator,
-                       arm=arm,
-                       cam_node=cam_node,
-                       arm_node=arm_node,
-                       refine_num=refine_num,
-                       debug=debug)
+            if self.is_position_mode is None:
+                is_ok = self.arm.set_control_mode(ArmWrapper.ControlMode.POSITION)
+                if not is_ok:
+                    logger.error(f"set control mode failed, please check the arm status.")
+                    exit(1)
+                # end if
 
-        if not is_ok:
-            logging.error(f"{PRINT_RED}grasp failed at current loop.{PRINT_RESET}")
-            break
+                self.is_position_mode = True
+            # end if
+
+            if self.is_position_mode is True:
+                is_ok = self.arm.set_control_mode(ArmWrapper.ControlMode.TEACH)
+                if not is_ok:
+                    logger.error(f"set drag mode failed, please check the arm status.")
+                    exit(1)
+                # end if
+                self.is_position_mode = False
+                logger.info(f"arm mode changed to: {PRINT_YELLOW}TEACH{PRINT_RESET}")
+            else:
+                is_ok = self.arm.set_control_mode(ArmWrapper.ControlMode.POSITION)
+                if not is_ok:
+                    logger.error(f"set position mode failed, please check the arm status.")
+                    exit(1)
+                # end if
+                self.is_position_mode = True
+                logger.info(f"arm mode changed to: {PRINT_YELLOW}POSITION{PRINT_RESET}")
+            # end if
+
+        elif key == 27:   # Esc 退出
+            logger.info("exit by user (Esc)")
+            try:
+                rclpy.shutdown()
+            except Exception:
+                pass
+            # end try
         # end if
+    # end def img_callback
 
-        if not debug_key(True):
-            break
-        # end if
+    def draw_diff(self,
+                  bgr_img: np.ndarray,
+                  curr_tag2d_list: List[apriltag2.Tag2D],
+                  pred_T_cam_board: np.ndarray) -> None:
+        """将预测的标定板角点投影到当前图像, 与实测角点绘制对比图并保存。"""
 
-    # end while
+        def project_tag3d_to_image(tag3d: apriltag2.Tag3D,
+                                   T_cam_board: np.ndarray,
+                                   K: np.ndarray,
+                                   D: np.ndarray = None) -> apriltag2.Tag2D:
+            rvec, _ = cv2.Rodrigues(T_cam_board[:3, :3])
+            tvec = T_cam_board[:3, 3]
+            proj_pts = cv2.projectPoints(tag3d.corners, rvec, tvec, K, D)[0]
 
-    # 机械臂回到零点
-    # arm.set_joints(arm.init_joints)
+            tag2d = apriltag2.Tag2D()
+            tag2d.corners = proj_pts.reshape(-1, 2)
+            tag2d.id = tag3d.id
+            return tag2d
+        # end def project_tag3d_to_image
 
-    # 通知主线程停止 spin 循环
-    if stop_event is not None:
-        stop_event.set()
+        # 按 tag id 配对, 避免找不到对应 3D tag 时索引错位
+        tag3d_by_id = {tag3d.id: tag3d for tag3d in self.locator.tag3d_list}
+        pairs = []
+        for curr_tag2d in curr_tag2d_list:
+            tag3d = tag3d_by_id.get(curr_tag2d.id, None)
+            if tag3d is None:
+                continue
+            # end if
+            pred_tag2d = project_tag3d_to_image(tag3d, pred_T_cam_board, self.locator.K, self.locator.D)
+            pairs.append((curr_tag2d, pred_tag2d))
+        # end for
 
-    logging.info('run finished.')
+        # 绘制 (蓝色: 实测角点, 红色: 预测角点, 绿色箭头: 角点偏差)
+        for curr_tag2d, pred_tag2d in pairs:
+            for j in range(4):
+                curr_corner = tuple(curr_tag2d.corners[j].astype(int))
+                pred_corner = tuple(pred_tag2d.corners[j].astype(int))
+                cv2.circle(bgr_img, curr_corner, 3, (255, 0, 0), -1)
+                cv2.circle(bgr_img, pred_corner, 3, (0, 0, 255), -1)
 
-# end def run
+                cv2.line(bgr_img,
+                         curr_corner,
+                         tuple(curr_tag2d.corners[(j + 1) % 4].astype(int)),
+                         (255, 0, 0), 1)
+                cv2.line(bgr_img,
+                         pred_corner,
+                         tuple(pred_tag2d.corners[(j + 1) % 4].astype(int)),
+                         (0, 0, 255), 1)
 
+                if j == 0:
+                    cv2.arrowedLine(bgr_img, curr_corner, pred_corner, (0, 255, 0), 1)
+                # end if
+            # end for
+        # end for
 
-def do_record(locator: Locator,
-              cam_node: CamNode,
-              tmpl_path: str,
-              stop_event: threading.Event = None):
-    """
-    录制模板
-    Args:
-        locator (Locator): 定位器
-        cam_node (CamNode): 相机节点
-        tmpl_path (str): 模板保存路径
-        stop_event (threading.Event): 停止事件, 正常结束时设置此事件以通知主线程退出 spin 循环
-    """
-
-    time.sleep(5.0)  # 等待机械臂稳定
-
-    # 定位标定板
-    T_cam_board = locator.locate_via_ros(cam_node=cam_node)
-    if T_cam_board is None:
-        logging.error(f"{PRINT_RED}failed to locate calibration board, cannot record template.{PRINT_RESET}")
-        return
-    # end if
-
-    data_dict = {
-        'T_cam_board': T_cam_board.tolist()
-    }
-
-    tmpl_dir = os.path.dirname(tmpl_path)
-    if not os.path.exists(tmpl_dir):
-        os.makedirs(tmpl_dir, exist_ok=True)
-    # end if
-
-    # 保存模板数据
-    with open(tmpl_path, 'w') as f:
-        json.dump(data_dict, f, indent=4)
-    logging.info(f'saved template to: {PRINT_GREEN}{tmpl_path}{PRINT_RESET}')
-
-    # 通知主线程停止 spin 循环
-    if stop_event is not None:
-        stop_event.set()
-    # end if
-# end def do_record
+        # 保存
+        save_path = os.path.join(self.debug_dir, "diff.png")
+        cv2.imwrite(save_path, bgr_img)
+        logger.info(f"diff image saved at: {save_path}")
+    # end def draw_diff
+# end class HandEyeVerifyNode
 
 
 ######################################################### 主函数 #########################################################
 
-
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO,
+                        format='[%(asctime)s.%(msecs)03d][%(levelname)s][%(filename)s:%(lineno)d] %(message)s',
+                        datefmt='%m-%d %H:%M:%S',
+                        force=True)
 
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description="手眼标定交互式验证工具")
 
     parser.add_argument("--arm_index",
                         type=int,
                         default=0,
                         help="机械臂索引, 用于区分多机械臂系统")
+
+    parser.add_argument("--ip",
+                        type=str,
+                        default="10.42.0.101",
+                        help="机械臂 IP 地址")
 
     parser.add_argument("--cam_params_path",
                         type=str,
@@ -483,11 +434,6 @@ if __name__ == '__main__':
                         required=True,
                         help="手眼标定文件的路径, 包含相机与机械臂的位姿关系")
 
-    parser.add_argument("--tmpl_path",
-                        type=str,
-                        required=True,
-                        help="保存模板 T_cam_board 的文件路径")
-
     parser.add_argument("--calib_board_info",
                         type=str,
                         required=True,
@@ -498,87 +444,53 @@ if __name__ == '__main__':
                         required=True,
                         help="彩色图像的 ROS2 话题名称")
 
-    parser.add_argument("--init_pose",
+    parser.add_argument("--debug_dir",
                         type=str,
-                        required=True,
-                        help="初始化状态下的末端位姿, 格式[tx,ty,tz,qx,qy,qz,qw], 其中 t 是位移, q 是旋转四元数")
-
-    parser.add_argument("--refine_num",
-                        type=int,
-                        default=0,
-                        help="细化次数, 用于控制优化的迭代次数")
-
-    parser.add_argument("--record",
-                        action='store_true',
-                        help="是否开启录制模板,此时不会执行验证")
-
-    parser.add_argument("--debug",
-                        action='store_true',
-                        help="是否开启调试模式")
+                        default="",
+                        help="调试图像保存目录, 留空则使用 <项目根目录>/results/calib/verify_handeye")
 
     args = parser.parse_args()
 
     arm_index = args.arm_index
-
+    ip = args.ip
     cam_params_path = args.cam_params_path
     calib_handeye_path = args.calib_handeye_path
-    tmpl_path = args.tmpl_path
     calib_board_info = json.loads(args.calib_board_info)
-
     color_img_topic = args.color_img_topic
     if color_img_topic is None:
-        logging.error("color_img_topic is not provided.")
-        exit(0)
+        logger.error("color_img_topic is not provided.")
+        sys.exit(1)
     # end if
 
-    init_pose = json.loads(args.init_pose)
-    init_T_base_end = ArmWrapper.array_to_matrix(init_pose)
-    refine_num = args.refine_num
-
-    record = args.record
-    debug = args.debug
+    debug_dir = args.debug_dir if args.debug_dir else os.path.join(root_dir, "results/calib/verify_handeye")
 
     print()
     print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f"arm ip: {PRINT_BLUE}{ip}{PRINT_RESET}")
     print(f"Camera parameters file: {PRINT_BLUE}{cam_params_path}{PRINT_RESET}")
     print(f"handeye calib file: {PRINT_BLUE}{calib_handeye_path}{PRINT_RESET}")
-    print(f"template file: {PRINT_BLUE}{tmpl_path}{PRINT_RESET}")
     print(f"calibration board info: {PRINT_BLUE}{calib_board_info}{PRINT_RESET}")
     print(f"color image topic: {PRINT_BLUE}{color_img_topic}{PRINT_RESET}")
-    print(f"init pose: {PRINT_BLUE}{init_pose}{PRINT_RESET}")
-    print(f"refine num: {PRINT_BLUE}{refine_num}{PRINT_RESET}")
-    print(f"record: {PRINT_BLUE}{record}{PRINT_RESET}")
-    print(f"debug: {PRINT_BLUE}{debug}{PRINT_RESET}")
+    print(f"debug dir: {PRINT_BLUE}{debug_dir}{PRINT_RESET}")
     print()
 
     # 读取相机参数
     intrinsic, distortion = read_cam_params(cam_params_path)
     if intrinsic is None:
-        exit(1)
+        logger.error("Failed to read camera parameters, exiting.")
+        sys.exit(1)
     # end if
 
     # 读取手眼标定矩阵
-    print()
-    T_end_cam, _ = read_calib_handeye(calib_handeye_path)
+    T_end_cam, eye_in_hand = read_calib_handeye(calib_handeye_path)
     if T_end_cam is None:
-        exit(1)
+        logger.error("Failed to read hand-eye calibration, exiting.")
+        sys.exit(1)
     # end if
-
-    # 读取模板 T_cam_board
-    if not record:
-        try:
-            with open(tmpl_path, 'r') as f:
-                data = json.load(f)
-                T_cam_board = np.array(data['T_cam_board'], dtype=np.float32)
-        except Exception as e:
-            logging.error(f"failed to load template from {tmpl_path}, error: {e}")
-            exit(1)
-        logging.info(f"T_cam_board: \n{PRINT_GREEN}{T_cam_board}{PRINT_RESET}")
-    else:
-        T_cam_board = None
+    if not eye_in_hand:
+        logger.error(f"{PRINT_RED}this verify tool only supports eye-in-hand calibration (T_armend_cam), exiting.{PRINT_RESET}")
+        sys.exit(1)
     # end if
-
-    print()
 
     # 创建标定板定位器
     locator = Locator(intrinsic=intrinsic,
@@ -586,91 +498,47 @@ if __name__ == '__main__':
                       calib_board_info=calib_board_info)
 
     # 创建机械臂对象
-    arm = ArmWrapper(arm_index=arm_index)
+    arm = ArmWrapper(arm_index=arm_index, ip=ip)
     if not arm.is_connected():
-        logging.error(f'{PRINT_RED}failed to connect to arm, exiting{PRINT_RESET}')   # 红色打印
+        logger.error(f'{PRINT_RED}failed to connect to arm, exiting{PRINT_RESET}')
         sys.exit(-1)
     # end if
 
     # 初始化 ROS2 节点
     rclpy.init(args=None)
 
-    cam_node = CamNode(img_topic_list=[color_img_topic])
-    arm_node = TargetArmNode()
-
-    # 线程停止事件: 子线程正常结束时设置此事件, 通知主线程退出 spin 循环
-    stop_event = threading.Event()
-
-    # 运行
-    if not record:
-        thd_run = threading.Thread(target=run,
-                                   args=(init_T_base_end,
-                                         T_end_cam,
-                                         T_cam_board,
-                                         locator,
-                                         arm,
-                                         cam_node,
-                                         arm_node,
-                                         refine_num,
-                                         debug,
-                                         stop_event
-                                         )  # 传入停止事件
-                                   )
-    else:
-        thd_run = threading.Thread(target=do_record,
-                                   args=(locator,
-                                         cam_node,
-                                         tmpl_path)
-                                   )
-    # end if
-    thd_run.start()
+    node = HandEyeVerifyNode(
+        img_topic=color_img_topic,
+        arm=arm,
+        locator=locator,
+        T_end_cam=T_end_cam,
+        debug_dir=debug_dir
+    )
 
     try:
-        # 使用 spin_once 循环代替 rclpy.spin, 以便周期性检查子线程是否结束
-        while rclpy.ok() and not stop_event.is_set():
-            rclpy.spin_once(cam_node, timeout_sec=0.1)
-        # end while
-
-    except KeyboardInterrupt:
-        logging.warning('interrupted by user (Ctrl+C)')
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        logger.warning('interrupted by user (Ctrl+C)')
     finally:
-        logging.info('shutting down...')
-
-        # # 1. 机械臂回到初始位置
-        # try:
-        #     arm.set_joints(arm.init_joints)
-        # except Exception as e:
-        #     logging.warning(f'arm set_joints to init failed: {e}')
-
-        # 2. 等待抓取子线程结束
-        thd_run.join(timeout=10.0)
-        if thd_run.is_alive():
-            logging.warning('run thread still alive after timeout, force proceeding.')
-
-        # 3. 恢复机械臂速度等级并断开连接( 从 __del__ 提前到显式调用, 确保确定性清理 )
+        logger.info('shutting down...')
         try:
             arm.set_speed_level(arm.init_speed_level)
         except Exception:
             pass
         try:
             arm.arm.disconnect()
-            logging.info('Arm disconnected.')
         except Exception:
             pass
-
-        # 4. 销毁 ROS2 节点
-        cam_node.destroy_node()
-        arm_node.destroy_node()
-
-        # 5. 关闭 rclpy( 加保护避免 SIGINT handler 已抢先 shutdown 导致重复调用报错 )
+        try:
+            node.destroy_node()
+        except Exception:
+            pass
         try:
             if rclpy.ok():
                 rclpy.shutdown()
         except Exception:
             pass
+        cv2.destroyAllWindows()
+        logger.info('shutdown complete.')
 
-        logging.info('shutdown complete.')
-
-    # end try
-
-# end if __name__ == '__main__'
+# end if __name__ == '__main__':

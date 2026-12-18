@@ -1,9 +1,29 @@
 """
-检测夹爪与环境的碰撞情况
+夹爪几何建模与碰撞检测工具
+
+提供:
+- 常量:
+  - TH_ANGLE_Z: 两个坐标系 Z 轴夹角阈值（默认 45°）
+  - TH_GRIPPER_HEIGHT: 夹爪中心在基座坐标系的高度阈值（默认 -0.01 m）
+- 类:
+  - GripperBody: 夹爪几何体（用两个矩形表示两片爪），存储宽度/厚度以及夹爪->相机的位姿 T_cam_gripper，
+      支持 initialize() 计算 3D 顶点、get_rects_3d() 获取目标位姿下的 3D 矩形、read()/write() 读写 JSON 标定文件
+  - CollisionDetector: 眼在手场景下的碰撞检测器
+      通过将夹爪在目标位置下的空间矩形投影到参考位置的深度图上，比较投影深度与真实深度差异判断是否碰撞，
+      支持去畸变投影、调试图像保存（debug_dir）
+- 函数:
+  - check_arm_pose(T_base_end, ...): 检查目标末端位姿是否满足 Z 轴夹角与夹爪高度约束
+  - compute_axis_aligned_pose(T_base_end, ...): 将末端 Z 轴对齐到基座 Z 轴（或指定轴），用于动作模板对齐
+
+依赖:
+  - OpenCV、NumPy、Open3D、transforms3d
+  - 本工程 core.utils（打印颜色、inv_tf）、core.vision_utils（点云转换）
 """
 
 import os
 import logging
+
+logger = logging.getLogger(__name__)
 import time
 import json
 
@@ -100,7 +120,7 @@ class GripperBody:
         self.T_cam_gripper[:3, :3] = np.column_stack((axis_x, axis_y, axis_z))
         self.T_cam_gripper[:3, 3] = center_3d.reshape(3)
 
-        logging.info(f'Gripper pose set. T_cam_gripper:\n{self.T_cam_gripper}')
+        logger.info(f'Gripper pose set. T_cam_gripper:\n{self.T_cam_gripper}')
 
     # end def initialize
 
@@ -150,7 +170,7 @@ class GripperBody:
         """
 
         if not os.path.exists(path):
-            logging.error(f"gripper file not found: {path}")
+            logger.error(f"gripper file not found: {path}")
             return False
         # end if
 
@@ -159,12 +179,12 @@ class GripperBody:
                 param = json.load(f)
             # end with
         except Exception as e:
-            logging.error(f"Failed to read gripper parameters from {path}: {e}")
+            logger.error(f"Failed to read gripper parameters from {path}: {e}")
             return False
         # end try
 
         if not all(k in param for k in ['width', 'thickness', 'T_cam_gripper']):
-            logging.error(f"gripper file {path} is missing required fields")
+            logger.error(f"gripper file {path} is missing required fields")
             return False
         # end if
 
@@ -172,8 +192,8 @@ class GripperBody:
         self.thickness = float(param['thickness'])
         self.T_cam_gripper = np.array(param['T_cam_gripper'], dtype=np.float32)
 
-        logging.info(f'Gripper width(m): {PRINT_GREEN}{self.width:.3f}{PRINT_RESET}, thickness(m): {PRINT_GREEN}{self.thickness:.3f}{PRINT_RESET}')
-        logging.info(f'T_cam_gripper:\n{PRINT_GREEN}{self.T_cam_gripper}{PRINT_RESET}')
+        logger.info(f'Gripper width(m): {PRINT_GREEN}{self.width:.3f}{PRINT_RESET}, thickness(m): {PRINT_GREEN}{self.thickness:.3f}{PRINT_RESET}')
+        logger.info(f'T_cam_gripper:\n{PRINT_GREEN}{self.T_cam_gripper}{PRINT_RESET}')
 
         return True
     # end def read
@@ -204,7 +224,7 @@ class GripperBody:
                 json.dump(data, f, indent=4)
             # end with
         except Exception as e:
-            logging.error(f"Failed to write gripper parameters to {path}: {e}")
+            logger.error(f"Failed to write gripper parameters to {path}: {e}")
             return False
         # end try
 
@@ -284,7 +304,7 @@ class CollisionDetector:
             )
             self.color_undistort_maps = [map1, map2]
 
-            logging.info("undistort rectify maps initialized.")
+            logger.info("undistort rectify maps initialized.")
         # end if
 
         undistorted_img = cv2.remap(color_img, self.color_undistort_maps[0], self.color_undistort_maps[1],
@@ -450,8 +470,8 @@ class CollisionDetector:
         right_valid_cnt, right_bad_cnt = self._compute_depth_diff(ref_depth_img, proj_depth_img, proj_mask_img, right_contour,
                                                                   mask_value=255, max_depth_diff=max_depth_diff)
 
-        logging.info(f'check_collision cost time( ms ): {(time.time() - st) * 1000:.1f}')
-        logging.info(f'check_collision (bad_cnt/valid_cnt), left: {left_bad_cnt}/{left_valid_cnt}, right: {right_bad_cnt}/{right_valid_cnt}')
+        logger.info(f'check_collision cost time( ms ): {(time.time() - st) * 1000:.1f}')
+        logger.info(f'check_collision (bad_cnt/valid_cnt), left: {left_bad_cnt}/{left_valid_cnt}, right: {right_bad_cnt}/{right_valid_cnt}')
 
         if debug_level >= 1:
             assert self.debug_dir is not None, "debug_dir must be set for debug output"
@@ -465,7 +485,7 @@ class CollisionDetector:
             cv2.polylines(bgr_img, [right_contour], isClosed=True, color=(0, 0, 255), thickness=1)
             proj_img_path = f"{self.debug_dir}/proj.png"
             cv2.imwrite(proj_img_path, bgr_img)
-            logging.info(f"gripper projection image saved to: {proj_img_path}")
+            logger.info(f"gripper projection image saved to: {proj_img_path}")
 
             if debug_level >= 2:
                 # 保存点云
@@ -483,7 +503,7 @@ class CollisionDetector:
 
                 pc_path = f"{self.debug_dir}/scene.pcd"
                 open3d.io.write_point_cloud(pc_path, rgbd_pc, write_ascii=True)
-                logging.info(f"scene point cloud saved to: {pc_path}")
+                logger.info(f"scene point cloud saved to: {pc_path}")
             # end if
         # end if
 
@@ -525,10 +545,10 @@ def check_arm_pose(T_base_end: np.ndarray,
     z_axis = np.array([0, 0, -1], dtype=np.float32)  # 基座坐标系 Z 轴负方向
     cosine = np.dot(z_dir, z_axis) / (np.linalg.norm(z_dir) * np.linalg.norm(z_axis))
     angle = np.arccos(cosine)
-    logging.info(f'Arm end-effector Z axis angle check, angle: {angle * 180.0 / np.pi:.2f} deg')
+    logger.info(f'Arm end-effector Z axis angle check, angle: {angle * 180.0 / np.pi:.2f} deg')
 
     if angle > th_angle_z:  # 夹角大于45度
-        logging.error(f'Arm end-effector Z axis angle check failed, should be less than {th_angle_z* 180.0 / np.pi:.2f} deg')
+        logger.error(f'Arm end-effector Z axis angle check failed, should be less than {th_angle_z* 180.0 / np.pi:.2f} deg')
         return False
     # end if
 
@@ -536,10 +556,10 @@ def check_arm_pose(T_base_end: np.ndarray,
     T_base_cam = T_base_end @ T_end_cam
     gripper_rect3_3d = gripper_body.get_rects_3d(gripper_dist, T_base_cam)  # 计算夹爪在基座坐标系下的8个顶点坐标 8*3
     gripper_height = np.min(gripper_rect3_3d[:, 2])  # 夹爪最低点的高度
-    logging.info(f'Arm gripper height check, height: {gripper_height:.3f} m')
+    logger.info(f'Arm gripper height check, height: {gripper_height:.3f} m')
 
     if gripper_height < th_gripper_height:  # 夹爪高度低于阈值
-        logging.error(f'Arm gripper height check failed, should be higher than {th_gripper_height} m')
+        logger.error(f'Arm gripper height check failed, should be higher than {th_gripper_height} m')
         return False
     # end if
 
@@ -565,12 +585,12 @@ def compute_axis_aligned_pose(T_base_end: np.ndarray,
     """
 
     if abs(base_axis_idx) not in [1, 2, 3]:
-        logging.error(f'Invalid base_axis_idx: {base_axis_idx}')
+        logger.error(f'Invalid base_axis_idx: {base_axis_idx}')
         return None
     # end if
 
     if abs(obj_axis_idx) not in [1, 2, 3]:
-        logging.error(f'Invalid obj_axis_idx: {obj_axis_idx}')
+        logger.error(f'Invalid obj_axis_idx: {obj_axis_idx}')
         return None
     # end if
 
@@ -586,12 +606,12 @@ def compute_axis_aligned_pose(T_base_end: np.ndarray,
     cosine = np.dot(target_dir, current_dir)
     cosine = np.clip(cosine, -1.0, 1.0)  # 数值稳定性
     angle = np.arccos(cosine)
-    logging.info(f'compute_axis_aligned_pose, target_dir: {PRINT_GREEN}{target_dir}{PRINT_RESET}, '
+    logger.info(f'compute_axis_aligned_pose, target_dir: {PRINT_GREEN}{target_dir}{PRINT_RESET}, '
                  f'current_dir: {PRINT_GREEN}{current_dir}{PRINT_RESET}, '
                  f'angle: {PRINT_GREEN}{angle * 180.0 / np.pi:.2f}{PRINT_RESET} deg')
 
     if angle > np.deg2rad(th_angle):  # 夹角过大
-        logging.warning(f'angle > {th_angle} deg, skip align')
+        logger.warning(f'angle > {th_angle} deg, skip align')
         return None
     # end if
 

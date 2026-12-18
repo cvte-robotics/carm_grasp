@@ -1,8 +1,26 @@
 """
-机械臂相关的 ROS2 工具函数和类
+机械臂相关的 ROS2 工具函数和节点封装
+
+提供将机械臂位姿/关节/夹爪状态发布到 ROS2 话题的工具：
+- 函数:
+  - pose_to_msg(T): 4x4 齐次位姿矩阵 -> geometry_msgs/PoseStamped（不设置 frame_id 和时间戳）
+  - grippers_to_msg(...): 夹爪 3D 矩形顶点列表 -> visualization_msgs/MarkerArray（用于 RViz 显示）
+  - pose_to_transform_stamped(parent_frame, child_frame, T): 位姿矩阵 -> tf2_ros/TransformStamped
+- 类:
+  - ArmNode(Node): 机械臂状态发布节点
+      * 话题 /arm_pose (PoseStamped)：机械臂末端位姿
+      * 话题 /arm_joint (JointState)：可选发布关节角（pub_arm_joints=True）
+      * 话题 /grippers (MarkerArray)：可选发布夹爪可视化 Marker（pub_gripper_msg=True）
+  - TargetArmNode(Node): 目标位姿/夹爪 Marker 发布节点，用于 RViz 中显示目标抓取位姿与夹爪轮廓
+
+依赖:
+  - ROS2 (rclpy, sensor_msgs, geometry_msgs, visualization_msgs, tf2_ros)
+  - 本工程 core.utils、core.arm_utils 中的 GripperBody
 """
 
 import logging
+
+logger = logging.getLogger(__name__)
 
 from typing_extensions import List, Tuple
 
@@ -194,7 +212,7 @@ class ArmNode(Node):
             self.gripper_marker_pub = self.create_publisher(MarkerArray, '/grippers', 1)
         # end if
 
-        logging.info(f'{PRINT_GREEN}ArmNode initialized {PRINT_RESET}')
+        logger.info(f'{PRINT_GREEN}ArmNode initialized {PRINT_RESET}')
     # end def __init__
 
     def publish_pose(self,
@@ -206,7 +224,7 @@ class ArmNode(Node):
         """
 
         # 时间戳
-        stamp = rclpy.time.Time().to_msg()
+        stamp = self.get_clock().now().to_msg()
 
         # 发布位姿
         msg = pose_to_msg(T_base_end)
@@ -224,12 +242,12 @@ class ArmNode(Node):
         """
 
         if self.arm_joint_pub is None:
-            logging.warning('arm_joint_pub is None, skip publish joints.')
+            logger.warning('arm_joint_pub is None, skip publish joints.')
             return
         # end if
 
         # 时间戳
-        stamp = rclpy.time.Time().to_msg()
+        stamp = self.get_clock().now().to_msg()
 
         # 发布关节角度
         msg = sensor_msgs.msg.JointState()
@@ -253,7 +271,7 @@ class ArmNode(Node):
         """
 
         if self.gripper_marker_pub is None:
-            logging.warning('gripper_marker_pub is None, skip publish grippers.')
+            logger.warning('gripper_marker_pub is None, skip publish grippers.')
             return
         # end if
 
@@ -262,7 +280,7 @@ class ArmNode(Node):
         gripper_rects_3d = gripper_body.get_rects_3d(dist=gripper_dist,
                                                      T_target_cam=T_base_cam)  # 获取夹爪的 3D 顶点坐标( 基座坐标系下 )
 
-        stamp = rclpy.time.Time().to_msg()
+        stamp = self.get_clock().now().to_msg()
 
         msg = grippers_to_msg(gripper_rects_3d, stamp, self.frame_id,
                               (0.0, 1.0, 0.0, 0.5))  # RGBA 绿色半透明
@@ -298,7 +316,7 @@ class TargetArmNode(Node):
             self.gripper_marker_pub = self.create_publisher(MarkerArray, '/target_grippers', 1)
         # end if
 
-        logging.info(f'{PRINT_GREEN}TargetArmNode initialized {PRINT_RESET}')
+        logger.info(f'{PRINT_GREEN}TargetArmNode initialized {PRINT_RESET}')
     # end def __init__
 
     def publish_pose(self,
@@ -310,7 +328,7 @@ class TargetArmNode(Node):
         """
 
         # 时间戳
-        stamp = rclpy.time.Time().to_msg()
+        stamp = self.get_clock().now().to_msg()
 
         # 发布位姿
         pose_msg = pose_to_msg(T_base_end)
@@ -334,7 +352,7 @@ class TargetArmNode(Node):
         """
 
         if self.gripper_marker_pub is None:
-            logging.warning('gripper_marker_pub is None, skip publish grippers.')
+            logger.warning('gripper_marker_pub is None, skip publish grippers.')
             return
         # end if
 
@@ -343,7 +361,7 @@ class TargetArmNode(Node):
         gripper_rects_3d = gripper_body.get_rects_3d(dist=gripper_dist,
                                                      T_target_cam=T_base_cam)  # 获取夹爪的 3D 顶点坐标( 基座坐标系下 )
 
-        stamp = rclpy.time.Time().to_msg()
+        stamp = self.get_clock().now().to_msg()
 
         msg = grippers_to_msg(gripper_rects_3d, stamp, self.frame_id,
                               (0.0, 0.0, 1.0, 0.3))  # RGBA 蓝色半透明

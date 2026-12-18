@@ -1,9 +1,32 @@
 # -*- coding: utf-8 -*-
 """
 功能说明: 标定从夹爪坐标系到相机坐标系的位姿变换
+
+主要内容:
+- compute_corners_3d(gray_img, depth_img, intrinsic, depth_scale, debug_dir):
+    检测 AprilTag（ID=0），将检测到的角点向外扩展后利用深度图反投影为 3D 角点，
+    并利用夹爪平面对齐等几何约束计算夹爪边界 3D 点
+- 主流程:
+    * 连接机械臂与 ROS2 相机节点
+    * 交互循环（键盘控制机械臂移动 / 设置夹爪开度 / 采集），每轮获取 RGB-D 帧，
+      检测夹爪标定工具（中心 AprilTag ID=0），计算夹爪几何并写入 GripperBody
+    * 保存夹爪标定 JSON（宽度、厚度、T_cam_gripper）
+
+命令行参数:
+  --arm_index           机械臂索引（默认 0）
+  --ip                 机械臂 IP 地址（默认 10.42.0.101）
+  --cam_params_path     RGB-D 相机参数 JSON 路径（必填）
+  --calib_gripper_path  夹爪标定结果保存路径（必填）
+  --color_img_topic     彩色图像 ROS2 话题（必填）
+  --depth_img_topic     深度图像 ROS2 话题（必填）
+  --gripper_size        夹爪宽度和厚度 [width,thickness]（默认 [0.015,0.005]）
+
+依赖: ROS2 (rclpy)、apriltag2、OpenCV、Open3D、本工程 core 模块
 """
 
 import logging
+
+logger = logging.getLogger(__name__)
 
 import argparse
 import os
@@ -54,7 +77,7 @@ def compute_corners_3d(gray_img: np.ndarray,
     detector = apriltag2.Detector(tag_family="tag36h11", black_border=2)
     tags = detector.detect(gray_img)
     if len(tags) == 0:
-        logging.error("No AprilTag detected.")
+        logger.error("No AprilTag detected.")
         return None
     # end if
 
@@ -67,7 +90,7 @@ def compute_corners_3d(gray_img: np.ndarray,
     # end for
 
     if tag is None:
-        logging.error("AprilTag ID 0 not detected.")
+        logger.error("AprilTag ID 0 not detected.")
         return None
     # end if
 
@@ -133,7 +156,7 @@ def compute_corners_3d(gray_img: np.ndarray,
         # 保存掩码图像
         img_path = os.path.join(debug_dir, "tag.png")
         cv2.imwrite(img_path, vis_img)
-        logging.info(f"Saved tag image to: {PRINT_GREEN}{img_path}{PRINT_RESET}")
+        logger.info(f"Saved tag image to: {PRINT_GREEN}{img_path}{PRINT_RESET}")
 
         # 保存点云
         rgbd_pc = rgbd_to_point_cloud(rgb_img=vis_img,
@@ -141,12 +164,12 @@ def compute_corners_3d(gray_img: np.ndarray,
                                       intrinsic=intrinsic)
         pc_path = os.path.join(debug_dir, "tag.pcd")
         open3d.io.write_point_cloud(pc_path, rgbd_pc, write_ascii=True)
-        logging.info(f"Saved point cloud to: {PRINT_GREEN}{pc_path}{PRINT_RESET}")
+        logger.info(f"Saved point cloud to: {PRINT_GREEN}{pc_path}{PRINT_RESET}")
     # end if
 
     # 平面拟合
     plane, inliers = pc.segment_plane(distance_threshold=0.002, ransac_n=6, num_iterations=1000)
-    logging.info(f"plane equation: {plane}, inliers count: {len(inliers)}, inliers ratio: {len(inliers)/len(pc.points)}")
+    logger.info(f"plane equation: {plane}, inliers count: {len(inliers)}, inliers ratio: {len(inliers)/len(pc.points)}")
 
     # 计算角点的空间坐标( 根据平面方程计算 )
     def compute_pt3d(corner: np.ndarray, intrinsic: np.ndarray, plane: np.ndarray) -> np.ndarray:
@@ -170,11 +193,18 @@ def compute_corners_3d(gray_img: np.ndarray,
 
 ######################################################### 主函数 #########################################################
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO,
+                        format='[%(asctime)s.%(msecs)03d][%(levelname)s][%(filename)s:%(lineno)d] %(message)s',
+                        datefmt='%m-%d %H:%M:%S',
+                        force=True)
 
     parser = argparse.ArgumentParser()
 
     parser.add_argument("--arm_index", type=int, default=0,
                         help="机械臂索引, 用于区分多机械臂系统")
+
+    parser.add_argument("--ip", type=str, default="10.42.0.101",
+                        help="机械臂 IP 地址")
 
     parser.add_argument("--cam_params_path", type=str, required=True,
                         help="相机参数文件的路径, 包含内参和畸变参数")
@@ -194,19 +224,20 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     arm_index = args.arm_index
+    ip = args.ip
 
     cam_params_path = args.cam_params_path
     calib_gripper_path = args.calib_gripper_path
 
     color_img_topic = args.color_img_topic
     if color_img_topic is None:
-        logging.error("Error: color_img_topic is not provided.")
+        logger.error("Error: color_img_topic is not provided.")
         exit(0)
     # end if
 
     depth_img_topic = args.depth_img_topic
     if depth_img_topic is None:
-        logging.error("Error: depth_img_topic is not provided.")
+        logger.error("Error: depth_img_topic is not provided.")
         exit(0)
     # end if
 
@@ -216,6 +247,7 @@ if __name__ == '__main__':
 
     print()
     print(f'arm index: {PRINT_GREEN}{arm_index}{PRINT_RESET}')
+    print(f'arm ip: {PRINT_BLUE}{ip}{PRINT_RESET}')
     print(f"RGB-D camera parameters file: {PRINT_GREEN}{cam_params_path}{PRINT_RESET}")
     print(f"gripper calib file save path: {PRINT_GREEN}{calib_gripper_path}{PRINT_RESET}")
     print(f"color image topic: {PRINT_GREEN}{color_img_topic}{PRINT_RESET}")
@@ -227,9 +259,9 @@ if __name__ == '__main__':
     print()
 
     # 创建机械臂对象
-    arm = ArmWrapper(arm_index=arm_index)
+    arm = ArmWrapper(ip=ip, arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')   # 红色打印
+        logger.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')   # 红色打印
         exit(1)
     # end if
 
@@ -260,14 +292,14 @@ if __name__ == '__main__':
         T_base_end = arm.get_pose()
         gripper_dist = arm.get_gripper_dist()
 
-        key = keyboard_reader.read_key()
+        key = keyboard_reader.get()
         if key is None:
             continue
         # end if
-        # logging.info(f'pressed: {key}')
+        # logger.info(f'pressed: {key}')
 
         if key == 'q':
-            logging.info('exit by user command')
+            logger.info('exit by user command')
             break
         # end if
 
@@ -278,10 +310,10 @@ if __name__ == '__main__':
                 continue
             # end if
 
-            logging.info(f'try move to new T_base_end:\n{target_T_base_end}')
+            logger.info(f'try move to new T_base_end:\n{target_T_base_end}')
             is_ok = arm.set_pose(target_T_base_end)
             if not is_ok:
-                logging.warning('failed to move to new T_base_end')
+                logger.warning('failed to move to new T_base_end')
             # end if
             print()
         # end if
@@ -291,11 +323,11 @@ if __name__ == '__main__':
         if key == ',':  # 缩小夹爪
             set_dist = gripper_dist - gripper_step
             arm.set_gripper_dist(set_dist)
-            logging.info(f'set gripper {gripper_dist:.3f} -->> {set_dist:.3f}, actual: {arm.get_gripper_dist():.3f}')
+            logger.info(f'set gripper {gripper_dist:.3f} -->> {set_dist:.3f}, actual: {arm.get_gripper_dist():.3f}')
         elif key == '.':  # 放大夹爪
             set_dist = gripper_dist + gripper_step
             arm.set_gripper_dist(set_dist)
-            logging.info(f'set gripper {gripper_dist:.3f} -->> {set_dist:.3f}, actual: {arm.get_gripper_dist():.3f}')
+            logger.info(f'set gripper {gripper_dist:.3f} -->> {set_dist:.3f}, actual: {arm.get_gripper_dist():.3f}')
         # end if
 
         # 计算夹爪在相机坐标系下的位姿
@@ -304,14 +336,14 @@ if __name__ == '__main__':
             # 获取 RGB-D 图像
             frames = cam_node.get_frames(do_spin_once=True, frames_num=5)
             if frames is None:
-                logging.warning('No RGB-D frame available yet.')
+                logger.warning('No RGB-D frame available yet.')
                 continue
             # end if
 
             color_img = frames[0][0]
             depth_img_list = [frame[1] for frame in frames]
             depth_img = depth_mean_filter(depth_img_list)
-            logging.info(f"rgb_img shape: {color_img.shape}, depth_img shape: {depth_img.shape}")
+            logger.info(f"rgb_img shape: {color_img.shape}, depth_img shape: {depth_img.shape}")
 
             gray_img = cv2.cvtColor(color_img, cv2.COLOR_BGR2GRAY)
             K = np.array([[intrinsic[0], 0, intrinsic[2]],
@@ -322,7 +354,7 @@ if __name__ == '__main__':
 
             corners3d = compute_corners_3d(undistorted_gray_img, depth_img, intrinsic, depth_scale)
             if corners3d is None:
-                logging.error('failed to compute tag plane, skip this round')
+                logger.error('failed to compute tag plane, skip this round')
                 continue
             # end if
 
@@ -333,9 +365,9 @@ if __name__ == '__main__':
         if key == 's':
             is_ok = gb.write(calib_gripper_path)
             if is_ok:
-                logging.info(f'Successfully saved gripper calibration data to: {PRINT_GREEN}{calib_gripper_path}{PRINT_RESET}')
+                logger.info(f'Successfully saved gripper calibration data to: {PRINT_GREEN}{calib_gripper_path}{PRINT_RESET}')
             else:
-                logging.error(f'Failed to save gripper calibration data to: {PRINT_RED}{calib_gripper_path}{PRINT_RESET}')
+                logger.error(f'Failed to save gripper calibration data to: {PRINT_RED}{calib_gripper_path}{PRINT_RESET}')
             # end if
         # end if
 
@@ -343,6 +375,6 @@ if __name__ == '__main__':
 
     cam_node.destroy_node()
     rclpy.shutdown()
-    logging.info('shutdown')
+    logger.info('shutdown')
 
 # end if __name__ == '__main__

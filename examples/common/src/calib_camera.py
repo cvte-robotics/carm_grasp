@@ -1,9 +1,26 @@
 """
-文件说明: 
+文件说明:
     读取文件夹中的图像( 拍照了标定板 ), 标定相机( 仅适用于针孔相机模型 )
+
+主要内容:
+- calib_camera(tag3d_list, tag2d_list_list, img_size):
+    利用 AprilTag 标定板检测结果进行相机内参和畸变系数标定
+    * 从每张图像提取有效 3D-2D 点对（检测到的 tag 需在标定板 3D 列表中）
+    * 至少需要 10 张有效图像，否则返回 (None, None)
+    * 调用 cv2.calibrateCamera 计算内参 K 与畸变 D，并打印 RMS 误差
+- 主函数: 读取 --calib_board_info 指定的标定板信息（[tag_size, space_size, tag_rows, tag_cols]）
+    遍历 --img_dir 中的图像，检测 AprilTag 后执行标定，可选保存结果
+
+命令行参数:
+  --calib_board_info  标定板信息 [tag_size, space_size, tag_rows, tag_cols]（必填）
+  --img_dir           标定图像目录
+
+依赖: OpenCV、apriltag2、NumPy
 """
 
 import logging
+
+logger = logging.getLogger(__name__)
 import os
 import sys
 import argparse
@@ -54,7 +71,7 @@ def calib_camera(tag3d_list: List[apriltag2.Tag3D],
             tag_id = tag2d.id
             tag3d = next((t for t in tag3d_list if t.id == tag_id), None)
             if tag3d is None:
-                logging.warning(f"{PRINT_YELLOW}Tag ID {tag_id} detected in 2D but not found in 3D list. Skipping this tag.{PRINT_RESET}")
+                logger.warning(f"{PRINT_YELLOW}Tag ID {tag_id} detected in 2D but not found in 3D list. Skipping this tag.{PRINT_RESET}")
                 continue
             # end if
 
@@ -65,7 +82,7 @@ def calib_camera(tag3d_list: List[apriltag2.Tag3D],
         # end for
 
         if len(pts3d) < 4:
-            logging.warning(f"{PRINT_YELLOW}Only {len(pts3d)} valid 3D-2D point pairs found in this image. At least 4 are required. Skipping this image.{PRINT_RESET}")
+            logger.warning(f"{PRINT_YELLOW}Only {len(pts3d)} valid 3D-2D point pairs found in this image. At least 4 are required. Skipping this image.{PRINT_RESET}")
             continue
         # end if
 
@@ -74,7 +91,7 @@ def calib_camera(tag3d_list: List[apriltag2.Tag3D],
     # end for
 
     if len(pts3d_list) < 10:
-        logging.error(
+        logger.error(
             f"{PRINT_RED}Only {len(pts3d_list)} valid images with sufficient 3D-2D point pairs found. At least 10 are required for reliable calibration. Exiting.{PRINT_RESET}")
         return None, None
     # end if
@@ -94,9 +111,9 @@ def calib_camera(tag3d_list: List[apriltag2.Tag3D],
     intrinsic = [K[0, 0], K[1, 1], K[0, 2], K[1, 2]]  # fx, fy, cx, cy
     distortion = D.tolist()  # k1, k2, p1, p2, k3
 
-    logging.info(f"Camera calibration RMS error: {ret}")
-    logging.info(f"Camera matrix: {PRINT_GREEN}{intrinsic}{PRINT_RESET}")
-    logging.info(f"Distortion coefficients: {PRINT_GREEN}{distortion}{PRINT_RESET}")
+    logger.info(f"Camera calibration RMS error: {ret}")
+    logger.info(f"Camera matrix: {PRINT_GREEN}{intrinsic}{PRINT_RESET}")
+    logger.info(f"Distortion coefficients: {PRINT_GREEN}{distortion}{PRINT_RESET}")
     print()
 
     return intrinsic, distortion
@@ -107,6 +124,10 @@ def calib_camera(tag3d_list: List[apriltag2.Tag3D],
 
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO,
+                        format='[%(asctime)s.%(msecs)03d][%(levelname)s][%(filename)s:%(lineno)d] %(message)s',
+                        datefmt='%m-%d %H:%M:%S',
+                        force=True)
 
     parser = argparse.ArgumentParser(
         description="相机标定")
@@ -151,7 +172,7 @@ if __name__ == '__main__':
     img_path_list = glob.glob(f'{img_dir}/*.png')
     img_path_list.sort()
     if len(img_path_list) == 0:
-        logging.error(f"{PRINT_RED}No images found in {img_dir}. Exiting.{PRINT_RESET}")
+        logger.error(f"{PRINT_RED}No images found in {img_dir}. Exiting.{PRINT_RESET}")
         sys.exit(1)
     # end if
 
@@ -163,13 +184,13 @@ if __name__ == '__main__':
 
         img = cv2.imread(img_path, cv2.IMREAD_GRAYSCALE)
         if img is None:
-            logging.warning(f"{PRINT_YELLOW}Failed to read image {img_name}, skipping.{PRINT_RESET}")
+            logger.warning(f"{PRINT_YELLOW}Failed to read image {img_name}, skipping.{PRINT_RESET}")
             continue
         # end if
 
         tag2d_list = detector.detect(img, -1)
         if len(tag2d_list) == 0:
-            logging.warning(f"{PRINT_YELLOW}No tags detected in image {img_name}, skipping.{PRINT_RESET}")
+            logger.warning(f"{PRINT_YELLOW}No tags detected in image {img_name}, skipping.{PRINT_RESET}")
             continue
         # end if
 
@@ -189,7 +210,7 @@ if __name__ == '__main__':
                                          tag2d_list_list=tag2d_list_list,
                                          img_size=img_size)
     if intrinsic is None or distortion is None:
-        logging.error(f"{PRINT_RED}Camera calibration failed. Exiting.{PRINT_RESET}")
+        logger.error(f"{PRINT_RED}Camera calibration failed. Exiting.{PRINT_RESET}")
         sys.exit(1)
     # end if
 
@@ -211,6 +232,6 @@ if __name__ == '__main__':
         json.dump(result_dict, f, indent=4)
     # end if
 
-    logging.info(f"Result saved to: {PRINT_GREEN}{save_path}.{PRINT_RESET}")
+    logger.info(f"Result saved to: {PRINT_GREEN}{save_path}.{PRINT_RESET}")
 
 # end if __name__ == '__main__':

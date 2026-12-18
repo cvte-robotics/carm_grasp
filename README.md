@@ -1,6 +1,6 @@
 # carm_grasp
 
-基于 CARM 机械臂、ROS2 和 RGB-D 相机的抓取示例工程，覆盖机械臂控制、相机与手眼标定、夹爪标定、动作模板录制回放，以及基于 AprilTag 的 2D / 3D 抓取示例。
+基于 CARM 机械臂、ROS2 和 RGB-D 相机的抓取示例工程，覆盖机械臂控制、相机与手眼标定、夹爪标定、动作模板录制回放、基于 AprilTag 的 2D / 3D 抓取示例，以及面向 AI Agent 与人工联调的无标记桌面视觉抓取模块（`agent_control`）。
 
 <div align="center">
   <table>
@@ -18,8 +18,8 @@
 </div>
 
 > **注意：**
-> - 当前 2D / 3D 抓取示例都假设目标表面可稳定检测到 AprilTag。
-> - 3D 抓取不仅依赖 RGB-D 图像，还依赖手眼标定和夹爪几何模型（用于简易的碰撞检测）。
+> - `examples/benchmark` 中的 2D / 3D 抓取示例假设目标表面可稳定检测到 AprilTag；若需识别并抓取无标记日常桌面物体（支持人工 `.sh` 联调与 AI Agent 调用），请参见 [agent_control/README.md](./agent_control/README.md)。
+> - 3D 抓取与 `agent_control` 均依赖 RGB-D 图像、手眼标定和夹爪几何模型（可通过本仓库标定流程生成）。
 ---
 
 ## 硬件支持
@@ -170,10 +170,18 @@ carm_grasp/
 │   │
 │   └── extra/                     # 扩展示例
 │       ├── src/
-│       │   ├── record.py          #   录制 AprilTag 参考位姿与目标动作
-│       │   ├── play.py            #   视觉定位后复现已录制动作
-│       │   └── create_collect_actions.py  # 自动生成采集动作模板（半球面采样）
-│       └── scripts/               # 对应 shell 启动脚本
+│       │   ├── mono/              # 单目 AprilTag 定位
+│       │   │   ├── record_tag_trajectory.py   # 多目标示教轨迹录制
+│       │   │   ├── replay_tag_trajectory.py   # 视觉对齐后回放探针动作
+│       │   │   ├── collect_pose_pair.py       # 采集参考/目标状态对
+│       │   │   ├── verify_pose_delta.py       # 验证单个位姿增量
+│       │   │   └── view_board_pose_error.py   # 查看标定板定位误差
+│       │   └── rgbd/              # RGB-D AprilTag 与深度平面融合定位
+│       │       ├── collect_pose_pair.py
+│       │       ├── verify_pose_delta.py
+│       │       ├── view_board_pose_error.py
+│       │       └── rgbd_board_locator.py      # RGB-D 标定板定位模块
+│       └── scripts/               # mono/、rgbd/ 下的同名 shell 启动脚本
 │
 ├── demo/                          # 开箱即用演示（预配置好的脚本 + 示例数据）
 │   ├── data/
@@ -182,8 +190,17 @@ carm_grasp/
 │   │   │                          #   ⚠ 仅供格式参考，实际使用需用自己的硬件重新标定
 │   │   ├── collect/               #   采集数据样例
 │   │   ├── benchmark/             #   抓取模板样例（grasp_2d / grasp_3d）
-│   │   └── extra/                 #   扩展示例的录制模板
+│   │   ├── extra/                 #   扩展示例的录制模板
+│   │   └── agent_control/         #   Agent 控制模块的离线测试样例数据
 │   └── scripts/                   #   可直接运行的启动脚本（action_record、auto_collect、标定、测试）
+│
+├── agent_control/                 # AI Agent 控制与无标记桌面视觉抓取模块（详见 agent_control/README.md）
+│   ├── src/
+│   │   ├── segment/               #   Qwen + SAM2 开放词汇分割 WebSocket 服务端与客户端
+│   │   └── operation/             #   4 自由度 PF 模式运动、多视角 3D 点云定位、两阶段闭环抓取与放置
+│   ├── scripts/                   #   分割服务与高层/原子操作 shell 脚本（config.sh 集中配置）
+│   ├── skills/carm-grasp-control/ #   面向 AI Agent 的控制技能（SKILL.md）与研究人员提示词模板
+│   └── README.md                  #   agent_control 模块完整说明
 │
 ├── docs/                          # README 图片、动画、标定板及 3D 打印模型
 ├── rviz/                          # RViz 配置文件
@@ -239,9 +256,13 @@ flowchart TD
 
 #### 手眼标定验证（步骤 ⑦，可选）
 
-使用 `verify_handeye.py` 验证手眼标定结果 $T_{end}^{cam}$ 的准确性。支持两种模式：
-- **录制模式** (`--record`)：在当前相机视角下定位标定板，将 $T_{cam}^{board}$ 保存为模板文件。
-- **验证模式**（默认）：加载已录制的模板，循环执行「定位标定板 → 计算目标位姿 → 移动机械臂」的流程，观察末端是否准确抵达标定板上的预期位置。
+使用 `verify_handeye.py` 以交互方式验证眼在手标定结果 $T_{end}^{cam}$ 的准确性。保持标定板相对基座固定，运行后通过图像窗口按键操作：
+- `i`：记录参考图像、机械臂末端位姿与标定板位姿 $T_{cam}^{board}$；
+- `c`：移动机械臂后，根据参考状态与当前末端位姿预测标定板位姿，与当前图像定位结果比较，输出旋转/平移误差，并保存角点对比图（蓝色为实测角点，红色为预测角点）；
+- `m`：切换机械臂 POSITION / TEACH 控制模式；
+- `Esc`：退出。
+
+调试图像保存到 `results/calib/verify_handeye`（`init.png`、`curr.png`、`diff.png`）。
 
 ```bash
 bash examples/common/scripts/verify_handeye.sh
@@ -313,7 +334,7 @@ arm = ArmWrapper(ip="10.42.0.101", control_mode=ArmWrapper.ControlMode.POSITION,
 arm.set_control_mode(ArmWrapper.ControlMode.PF)   # POSITION / MIT / TEACH / PF
 
 # 运动控制
-arm.set_joints(arm.init_joints)                    # 关节角控制（关节数动态获取）
+arm.set_joints(arm.zero_joints)                    # 关节角控制（关节数动态获取）
 arm.set_pose(T_base_end)                           # 末端位姿控制 (4×4)
 arm.set_gripper_dist(0.05)                         # 夹爪开度 (m)
 joints_list = arm.inverse_kinematics([T_base_end]) # 批量逆运动学；无解项返回空列表
@@ -433,7 +454,7 @@ cd demo/scripts
 ./auto_collect.sh
 
 # ⑥ 执行手眼标定 → 生成 calib_handeye.json
-#    修改 calib_handeye.sh：确认 cam_param_path 指向上一步生成的 cam_params.json
+#    修改 calib_handeye.sh：确认 cam_params_path 指向上一步生成的 cam_params.json
 ./calib_handeye.sh
 ```
 
@@ -441,7 +462,7 @@ cd demo/scripts
 
 ```bash
 # ⑦ 验证手眼标定结果
-#    修改 verify_handeye.sh：确认 cam_params_path、calib_handeye_path、tmpl_path 等参数
+#    修改 verify_handeye.sh：确认 cam_params_path、calib_handeye_path、color_img_topic 等参数
 bash examples/common/scripts/verify_handeye.sh
 ```
 
@@ -544,6 +565,19 @@ bash demo/scripts/test_tmpl_grasp_3d.sh
 
 ---
 
+## Agent 控制与无标记桌面抓取（agent_control）
+
+完成上述相机内参、手眼标定与夹爪标定后，可使用 [`agent_control`](./agent_control/README.md) 模块对**无 AprilTag 标记的日常桌面物体**进行开放词汇检测、两阶段闭环抓取与放置。该模块既支持人工通过 `.sh` 脚本逐步联调，也支持 AI Agent（如 Antigravity、Workbuddy 等）直接编排调用：
+
+- **4 自由度 `PF` 防撞运动控制**：机械臂默认运行于 `PF`（力位混合）模式以保护末端与夹爪，封装末端 `(x, y, z, rz)` 4 自由度移动与夹爪开度调节，支持根据夹爪几何标定自动将两指张开方向对齐物体短边。
+- **开放词汇多视角 3D 感知**：结合 Qwen + SAM2 WebSocket 分割服务与基座系 3D 点云解算，支持按笛卡尔位姿列表（`DETECT_POSE_LIST`）多视角扫描桌面并融合去重。
+- **两阶段闭环精定位抓取与放置**：移动到目标上方无遮挡偏移观测位后，结合深度前景连通域、骨架正样本/桌面负样本提示点与 SAM2 进行二次精定位（含先验评分校验与 Qwen 回退）；支持按物体 3D 高度自适应计算下探深度、按抓取点轮廓宽度自动计算夹爪闭合距离，并在物理抓取后自动将旧检测缓存标记为失效以防碰撞误抓。
+- **双模操作接口与 Agent Skill**：所有高层任务（`scan_scene.sh`、`grasp.sh`、`place.sh`、`move.sh`）与原子调试子操作均输出结构化 JSON 结果，并在 `agent_control/skills/carm-grasp-control/` 下提供完整的 Agent 技能定义与研究人员提示词模板。
+
+详细配置、脚本清单与联调流程请参见 **[agent_control/README.md](./agent_control/README.md)**。
+
+---
+
 ## 许可
 
 MIT License — 详见 [LICENSE](./LICENSE)。
@@ -561,6 +595,7 @@ MIT License — 详见 [LICENSE](./LICENSE)。
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--calib_handeye_path`：手眼标定文件路径（可选，不提供则不发布夹爪 Marker 和相机 TF）。
 - `--calib_gripper_path`：夹爪标定文件路径（可选，不提供则不发布夹爪 Marker）。
 - `--frame_id`：机械臂基座坐标系名称（可选，默认 `base_link`）。
@@ -591,6 +626,7 @@ bash examples/common/scripts/arm_node.sh
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--tmpl_dir`：模板保存目录。
 
 交互按键：
@@ -624,6 +660,7 @@ bash examples/common/scripts/action_record.sh
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--tmpl_dir`：模板目录。
 - `--debug`：开启后，每个模板执行前都会等待确认。
 
@@ -648,6 +685,7 @@ bash examples/common/scripts/action_play.sh
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--tmpl_dir`：动作模板目录（通常由 `action_record.py` 录制生成）。
 - `--img_topic_list`：需要采集的图像话题列表，可传入多路图像（如彩色+深度）。
 - `--data_dir`：结果保存目录。
@@ -681,7 +719,8 @@ bash examples/common/scripts/auto_collect.sh
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
-- `--img_topic`：彩色图像话题。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
+- `--color_img_topic`：彩色图像话题。
 - `--data_dir`：结果保存目录；若目录已存在，程序会在确认后清空并重新采集。
 - `--eye_in_hand`：将采集结果标记为眼在手数据。
 
@@ -739,7 +778,7 @@ bash examples/common/scripts/calib_camera.sh
 
 主要参数：
 
-- `--cam_param_path`：相机内参文件路径。
+- `--cam_params_path`：相机参数文件路径。
 - `--calib_board_info`：标定板信息，格式为 `[tag_size, space_size, tag_rows, tag_cols]`。
 - `--img_dir`：图像目录。
 - `--arm_pose_path`：机械臂末端位姿文件路径。
@@ -766,26 +805,22 @@ bash examples/common/scripts/calib_handeye.sh
 
 #### verify_handeye.py
 
-用途：验证手眼标定结果 $T_{end}^{cam}$ 的准确性。核心思路是通过相机定位标定板获取 $T_{cam}^{board}$，利用手眼标定矩阵计算机械臂应到达的目标位姿，驱动机械臂移动后观察末端是否准确抵达预期位置。
+用途：交互式验证眼在手手眼标定结果 $T_{end}^{cam}$ 的准确性。保持标定板相对基座固定，通过图像窗口按键操作（`i` 记录参考状态、`c` 对比验证、`m` 切换 POSITION/TEACH 模式、`Esc` 退出）。
 
 依赖：
 
 - `data/calib/cam_params.json`
 - `data/calib/calib_handeye.json`
-- 录制好的模板文件（`verify_handeye_tmpl.json`）
 
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--cam_params_path`：相机参数文件路径。
 - `--calib_handeye_path`：手眼标定文件路径。
-- `--tmpl_path`：模板 $T_{cam}^{board}$ 的保存/加载路径。
 - `--calib_board_info`：标定板信息，格式为 `[tag_size, space_size, tag_rows, tag_cols]`。
 - `--color_img_topic`：彩色图像话题。
-- `--init_pose`：初始化末端位姿 `[tx, ty, tz, qx, qy, qz, qw]`。
-- `--refine_num`：迭代细化次数（默认 0）。
-- `--record`：开启录制模式，将当前 $T_{cam}^{board}$ 保存为模板。
-- `--debug`：开启调试模式，每步等待按键确认。
+- `--debug_dir`：调试图像保存目录（留空默认 `results/calib/verify_handeye`）。
 
 运行方式：
 
@@ -804,6 +839,7 @@ bash examples/common/scripts/verify_handeye.sh
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--cam_params_path`：包含内参、畸变参数和深度缩放的 RGB-D 相机参数文件。
 - `--calib_gripper_path`：夹爪标定结果的保存路径。
 - `--color_img_topic`：彩色图像话题。
@@ -842,6 +878,7 @@ bash examples/common/scripts/calib_gripper.sh
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--color_img_topic`：彩色图像话题。
 - `--tmpl_dir`：模板目录。
 
@@ -900,6 +937,7 @@ bash examples/benchmark/scripts/create_tmpl_grasp_2d.sh
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--color_img_topic`：彩色图像话题。
 - `--tmpl_dir`：模板目录。
 - `--detect_pose`：检测位姿，格式为 `[tx, ty, tz, qx, qy, qz, qw]`。
@@ -937,6 +975,7 @@ bash examples/benchmark/scripts/test_tmpl_grasp_2d.sh
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--color_img_topic`：彩色图像话题。
 - `--depth_img_topic`：深度图像话题。
 - `--tmpl_dir`：模板目录。
@@ -989,6 +1028,7 @@ bash examples/benchmark/scripts/create_tmpl_grasp_3d.sh
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--color_img_topic`：彩色图像话题。
 - `--depth_img_topic`：深度图像话题。
 - `--tmpl_dir`：模板目录。
@@ -1019,39 +1059,75 @@ bash examples/benchmark/scripts/test_tmpl_grasp_3d.sh
 
 ### extra — 扩展示例
 
-#### record.py / play.py
+#### record_tag_trajectory.py / replay_tag_trajectory.py
 
-用途：录制并复现一组相对于 AprilTag 参考位姿的机械臂动作。`record.py` 保存参考观测和多个目标末端位姿；`play.py` 在物体位置变化后重新定位标签，将示教动作转换到当前场景并依次执行。
+用途：录制并复现一组相对于 AprilTag 标定板参考位姿的机械臂动作。`mono/record_tag_trajectory.py` 保存参考观测和多个目标末端位姿；`mono/replay_tag_trajectory.py` 重新定位标定板、对齐参考位姿并进行两次细化，将示教目标迁移到当前场景，依次执行探针接近与退回动作。
 
-`record.py` 主要参数：
+`record_tag_trajectory.py` 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--cam_params_path`：相机参数文件路径。
-- `--tag_size` / `--tag_id`：目标 AprilTag 的边长（米）和 ID。
+- `--calib_board_info`：标定板信息 `[tag_size, space_size, tag_rows, tag_cols, start_id]`。
 - `--color_img_topic`：彩色图像话题。
 - `--tmpl_dir`：模板保存目录。
 
 录制按键与输出：
 
-- `r`：保存 `reference.json` 和 `reference-color.png`，包含参考末端位姿及 $T_{cam}^{tag}$。
-- `t`：保存当前目标到 `<idx>/target.json` 和 `target-color.png`。
+- `r`：保存 `reference/state.json` 和 `reference/color.png`，包含参考末端位姿、标定板到相机的变换、关节角度和关节力矩。
+- `t`：保存当前目标到 `<idx>/target/state.json` 和 `<idx>/target/color.png`；目标状态包含末端位姿、关节角度和关节力矩。
 - `n`：目标编号加 1，编号从 `00` 开始。
-- `a`：对齐末端 Z 轴到基座 -Z；`,` / `.` 缩小 / 放大夹爪；`q` 退出。
+- `a`：对齐末端 Z 轴到基座 -Z；`q` 退出。
 
-`play.py` 在上述参数之外还需要：
+`replay_tag_trajectory.py` 在上述参数之外还需要：
 
 - `--calib_handeye_path`：手眼标定文件路径。
-- `--detect_pose`：开始定位 AprilTag 的末端位姿 `[tx, ty, tz, qx, qy, qz, qw]`。
 - `--debug`：开启后在各运动步骤等待确认。
+
+每轮由用户设置检测位姿：`p` 切换位置模式，`t` 切换示教模式，`q` 结束模式选择并进入执行。每个目标沿局部 Z 轴生成 -25 mm 和 -5 mm 两个位姿，以非直线运动依次接近、前探、退回；逆解失败时尝试保持 150 mm 探针针尖位置的候选姿态。
 
 运行方式：
 
 ```bash
-bash examples/extra/scripts/record.sh
-bash examples/extra/scripts/play.sh
+bash examples/extra/scripts/mono/record_tag_trajectory.sh
+bash examples/extra/scripts/mono/replay_tag_trajectory.sh
 ```
 
-示例模板位于 `demo/data/extra/g305/`。
+模板目录由启动脚本中的 `tmpl_dir` 设置。目标编号应从 `00` 开始连续保存。
+
+#### move_arm.py
+
+用途：通过 `--target_joints`（JSON 关节角数组，单位 rad）或 `--target_pose`（仅接受 7 个数值的 JSON 数组 `[tx, ty, tz, qx, qy, qz, qw]`，平移单位 m）执行一次机械臂运动。位姿表示末端到基座的变换，两个目标参数必须且只能提供一个；`--arm_index` 默认 0，`--speed_level` 默认 20。
+
+```bash
+bash examples/extra/scripts/move_arm.sh
+```
+
+在启动脚本中配置目标，并通过 `target_args` 选择关节角度或末端位姿。
+
+#### collect_pose_pair.py / verify_pose_delta.py
+
+用途：采集参考/目标状态对，验证单个末端位姿增量的执行误差。单目版本位于 `src/mono/`，RGB-D 版本位于 `src/rgbd/`，同名文件通过目录区分。
+
+采集时按 `r` 保存参考状态，按 `t` 保存目标状态；两组数据分别写入 `<tmpl_dir>/reference/` 和 `<tmpl_dir>/target/`，包含 `state.json`、`color.png`，RGB-D 版本额外保存 `depth.png`。验证脚本读取两个末端位姿，计算 `inv(ref_T_base_end) @ tgt_T_base_end`，调用参考对齐流程并进行六次细化，然后执行增量，通过目标标定板观测输出相机坐标系及基座坐标系下的位置和旋转误差，同时比较关节力矩。
+
+```bash
+bash examples/extra/scripts/mono/collect_pose_pair.sh
+bash examples/extra/scripts/mono/verify_pose_delta.sh
+bash examples/extra/scripts/rgbd/collect_pose_pair.sh
+bash examples/extra/scripts/rgbd/verify_pose_delta.sh
+```
+
+#### view_board_pose_error.py（单目 / RGB-D）
+
+用途：按 `v` 定位标定板，查看当前观测相对 `--ref_state_path` 指定状态以及上一次成功检查的误差，按 `q` 退出。脚本读取机械臂位姿，不执行运动或保存模板。位置误差单位为 mm，旋转误差单位为 deg。
+
+```bash
+bash examples/extra/scripts/mono/view_board_pose_error.sh
+bash examples/extra/scripts/rgbd/view_board_pose_error.sh
+```
+
+RGB-D 脚本通过 `rgbd_board_locator.py` 中的 `RGBDLocator` 融合 AprilTag 角点与深度平面；相机参数需包含 `depth_scale`，深度图需与去畸变后的彩色图共享像素坐标及内参。`collect_pose_pair.py` 和 `verify_pose_delta.py` 支持 `--ref_use_depth true|false` 与 `--tgt_use_depth true|false`，对应 RGB-D 启动脚本中的 `ref_use_depth`、`tgt_use_depth` 配置；关闭时该定位器仅使用 RGB。`verify_pose_delta.py` 还要求通过 `--log_dir` 指定日志保存目录，启动脚本默认使用模板目录。日志名称由 `ref_use_depth` 和 `ref_calib_board_info` 的行列数决定：6×6 参考板启用深度时为 `rgbd-6x6.log`，关闭深度时为 `rgb-6x6.log`；目录自动创建，日志追加写入。定位模块没有独立启动脚本。
 
 #### create_collect_actions.py
 
@@ -1062,6 +1138,7 @@ bash examples/extra/scripts/play.sh
 主要参数：
 
 - `--arm_index`：机械臂索引，用于区分多机械臂系统（默认 0）。
+- `--ip`：机械臂 IP 地址（默认 `10.42.0.101`）。
 - `--calib_handeye_path`：手眼标定文件路径（必须包含 $T_{end}^{cam}$，eye-in-hand）。
 - `--tmpl_dir`：保存 action 模板 JSON 的目录。
 - `--target_point`：基座坐标系下相机需要指向的点 `[x, y, z]`，默认 `[0.3, 0, 0]`。

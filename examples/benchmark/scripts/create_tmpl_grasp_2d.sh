@@ -14,6 +14,9 @@ echo
 
 ############################################## 参数配置 ##############################################
 
+# 机械臂 IP 地址
+ip="10.42.0.101"
+
 # 机械臂索引, 用于区分多机械臂系统
 arm_index=0
 
@@ -30,10 +33,15 @@ tmpl_dir="${root_dir}/demo/data/benchmark/g305/grasp_2d"
 # tmpl_dir="${root_dir}/data/benchmark/tmpl/grasp_2d"  
 
 
+# 将参数传递给 Python 脚本
+args=(
+    --arm_index ${arm_index}
+    --ip "${ip}"
+    --cam_params_path ${cam_params_path}
+    --color_img_topic ${color_img_topic}
+    --tmpl_dir ${tmpl_dir}
+)
+
 ############################################## 可执行程序 ##############################################
 
-python3 ${script_dir}/../src/create_tmpl_grasp_2d.py \
-    --arm_index ${arm_index} \
-    --cam_params_path ${cam_params_path} \
-    --color_img_topic ${color_img_topic} \
-    --tmpl_dir ${tmpl_dir}
+python3 ${script_dir}/../src/create_tmpl_grasp_2d.py "${args[@]}" "$@"

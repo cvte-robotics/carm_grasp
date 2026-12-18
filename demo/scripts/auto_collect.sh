@@ -70,10 +70,22 @@ tmpl_dir="${root_dir}/demo/data/action/calib_handeye"
 data_dir="${root_dir}/demo/data/collect/g305/calib_handeye"
 
 
+# 机械臂索引, 用于区分多机械臂系统
+arm_index=0
+
+# 机械臂 IP 地址
+ip="10.42.0.101"
+
+# 将参数传递给 Python 脚本
+args=(
+    --arm_index ${arm_index}
+    --ip "${ip}"
+    --tmpl_dir "${tmpl_dir}"
+    --img_topic_list "${img_topic_list[@]}"
+    --data_dir "${data_dir}"
+    # --debug
+)
+
 ############################################## 可执行程序 ##############################################
 
-python3 ${root_dir}/examples/common/src/auto_collect.py \
-    --tmpl_dir "${tmpl_dir}" \
-    --img_topic_list "${img_topic_list[@]}" \
-    --data_dir "${data_dir}" \
-    # --debug
+python3 ${root_dir}/examples/common/src/auto_collect.py "${args[@]}" "$@"

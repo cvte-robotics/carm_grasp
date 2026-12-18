@@ -15,6 +15,12 @@ echo
 
 ############################################## 参数配置 ##############################################
 
+# 机械臂索引, 用于区分多机械臂系统
+arm_index=0
+
+# 机械臂 IP 地址
+ip="10.42.0.101"
+
 # RGB-D 相机内参文件路径
 cam_params_path="${root_dir}/demo/data/calib/d405/d405_params.json"
 
@@ -32,13 +38,17 @@ depth_img_topic="/realsense/d405/aligned_depth_to_color/image_raw"
 gripper_size='[0.015,0.005]'  
 
 
+# 将参数传递给 Python 脚本
+args=(
+    --arm_index ${arm_index}
+    --ip "${ip}"
+    --cam_params_path "${cam_params_path}"
+    --calib_gripper_path "${calib_gripper_path}"
+    --color_img_topic "${color_img_topic}"
+    --depth_img_topic "${depth_img_topic}"
+    --gripper_size "${gripper_size}"
+)
+
 ############################################## 可执行程序 ##############################################
 
-python3 ${root_dir}/examples/common/src/calib_gripper.py \
-    --cam_params_path "${cam_params_path}" \
-    --calib_handeye_path "${calib_handeye_path}" \
-    --calib_gripper_path "${calib_gripper_path}" \
-    --color_img_topic "${color_img_topic}" \
-    --depth_img_topic "${depth_img_topic}" \
-    --pc_frame_id "${pc_frame_id}" \
-    --gripper_size "${gripper_size}"
+python3 ${root_dir}/examples/common/src/calib_gripper.py "${args[@]}" "$@"

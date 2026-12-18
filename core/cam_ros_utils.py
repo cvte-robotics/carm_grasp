@@ -1,8 +1,25 @@
 """
-相机相关的 ROS2 工具函数和类
+相机相关的 ROS2 工具函数和节点封装
+
+主要内容:
+- 类 CamNode(Node):
+  - ROS2 节点，用于同步接收一组图像话题（如 RGB-D / 双目）的帧
+  - 通过 message_filters.ApproximateTimeSynchronizer 对多个图像话题进行时间同步
+  - 支持 QoS 可靠性配置: 0=SYSTEM_DEFAULT, 1=RELIABLE(默认), 2=BEST_EFFORT
+  - frame_callback(*img_msgs): 同步回调，缓存最新帧到 self.imgs 并更新 self.stamp
+  - get_frames(frames_num, timeout_sec, do_spin_once): 轮询获取指定数量的同步帧；
+      若包含彩色图像则返回 RGB 顺序（BGR->RGB），失败返回 None
+      注意: 当外部已运行 rclpy.spin/spin_once 时，应设置 do_spin_once=False 避免重复 spin
+
+依赖:
+  - ROS2 (rclpy, cv_bridge, message_filters, sensor_msgs)
+  - OpenCV、NumPy
+  - 本工程 core.utils（打印颜色常量）
 """
 
 import logging
+
+logger = logging.getLogger(__name__)
 
 from typing_extensions import List, Tuple, Dict
 import time
@@ -86,8 +103,8 @@ class CamNode(Node):
         self.callback_first_time = None  # 首次触发的回调时间, 用于调试
         self.callback_duration = 0.0     # 回调持续时间, 用于调试
 
-        logging.info(f"platform: {PRINT_GREEN}{platform.machine()}{PRINT_RESET}")
-        logging.info(f'{PRINT_GREEN}CamNode initialized.{PRINT_RESET}')
+        logger.info(f"platform: {PRINT_GREEN}{platform.machine()}{PRINT_RESET}")
+        logger.info(f'{PRINT_GREEN}CamNode initialized.{PRINT_RESET}')
     # end def __init__
 
     def frame_callback(self, *img_msgs: sensor_msgs.msg.Image):
@@ -106,7 +123,7 @@ class CamNode(Node):
             self.callback_cnt += 1
 
             if int(duration) % 5 == 0 and int(duration) != int(self.callback_duration):  # 每隔 5 秒打印一次日志
-                logging.info(f"frame_callback triggered, count: {self.callback_cnt}, duration: {duration:.2f} s")
+                logger.info(f"frame_callback triggered, count: {self.callback_cnt}, duration: {duration:.2f} s")
             # end if
 
             self.callback_duration = duration
@@ -127,7 +144,7 @@ class CamNode(Node):
 
         self.stamp = img_msgs[0].header.stamp
 
-        # logging.info(f"Received synchronized images at {self.stamp.sec}.{self.stamp.nanosec}")
+        # logger.info(f"Received synchronized images at {self.stamp.sec}.{self.stamp.nanosec}")
 
     # end def frame_callback
 
@@ -136,7 +153,7 @@ class CamNode(Node):
                    timeout_sec: float = 5.0,
                    do_spin_once: bool = False) -> List[List[np.ndarray]]:
         """
-        获取多帧   
+        获取多帧,如果包含彩色图像,则彩色图像的通道顺序为 RGB. 如果失败则返回空列表   
         Args:
             frames_num (int): 需要获取的帧的数量,每一帧可能包含多张图像
             timeout_sec (float): 超时时间( 单位: s )
@@ -156,7 +173,7 @@ class CamNode(Node):
             # end if
 
             if time.time() - st > timeout_sec:
-                logging.error(f'{PRINT_RED}get frame timeout.{PRINT_RESET}')
+                logger.error(f'{PRINT_RED}get frame timeout.{PRINT_RESET}')
                 break
             # end if
 
@@ -176,11 +193,11 @@ class CamNode(Node):
         self.enable_receive_frame = False
 
         if len(imgs_list) < frames_num:
-            logging.error(f'{PRINT_RED}not enough frames, got {len(imgs_list)} < {frames_num}.{PRINT_RESET}')
+            logger.error(f'{PRINT_RED}not enough frames, got {len(imgs_list)} < {frames_num}.{PRINT_RESET}')
             return None
         # end if
 
-        logging.info(f'get_frames cost time( ms ): {(time.time() - st)*1000:.2f}')
+        logger.info(f'get_frames cost time( ms ): {(time.time() - st)*1000:.2f}')
 
         return imgs_list
 

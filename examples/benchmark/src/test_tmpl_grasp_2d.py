@@ -35,12 +35,28 @@
        - Ctrl+C 或子线程正常结束 → 主线程退出 spin 循环 → finally 块依次执行:
          机械臂回零位 → 等待子线程 → 恢复速度并断连 → 销毁节点 → 关闭 rclpy.
 
+主要函数: read_tmpl_grasp_2d / transform_pose_2d / compute_delta_end_pose / do_grasp / run
+
+命令行参数:
+  --arm_index           机械臂索引（默认 0）
+  --ip                 机械臂 IP 地址（默认 10.42.0.101）
+  --cam_params_path     相机参数 JSON 路径（必填）
+  --calib_handeye_path  手眼标定 JSON 路径（必填）
+  --color_img_topic     RGB 图像 ROS2 话题（必填）
+  --tmpl_dir            2D 抓取模板目录（必填）
+  --detect_pose         检测位姿 [tx,ty,tz,qx,qy,qz,qw]（必填）
+  --place_pose          放置位姿 [tx,ty,tz,qx,qy,qz,qw]（必填）
+  --debug               开启调试模式
+
+依赖: ROS2 (rclpy)、apriltag2、OpenCV、ttransforms3d、本工程 core 模块
 """
 
 import argparse
 import os
 import sys
 import logging
+
+logger = logging.getLogger(__name__)
 import time
 import json
 import threading
@@ -317,7 +333,7 @@ def do_grasp(T_end_cam: np.ndarray,
     while rclpy.ok():
         ######## 1. 检测物体 ########
         print()
-        logging.info(f'grasp-step [1-{try_cnt}] , {PRINT_BLUE}detect pose_2d{PRINT_RESET}')
+        logger.info(f'grasp-step [1-{try_cnt}] , {PRINT_BLUE}detect pose_2d{PRINT_RESET}')
         if not debug_key(debug):
             return False
         # end if
@@ -325,7 +341,7 @@ def do_grasp(T_end_cam: np.ndarray,
         # 获取图像
         frame_list = cam_node.get_frames()
         if frame_list is None:
-            logging.error(f'{PRINT_RED}failed to get images, skip this grasp try{PRINT_RESET}')
+            logger.error(f'{PRINT_RED}failed to get images, skip this grasp try{PRINT_RESET}')
             return False
         # end if
 
@@ -334,12 +350,12 @@ def do_grasp(T_end_cam: np.ndarray,
         # 检测物体位置
         result_list, msg = matcher.match(rgb_img, top_k=1)
         if len(result_list) == 0:
-            logging.warning(f'{PRINT_YELLOW}no match found, skip this grasp try, {msg}{PRINT_RESET}')
+            logger.warning(f'{PRINT_YELLOW}no match found, skip this grasp try, {msg}{PRINT_RESET}')
             return False
         # end if
 
         curr_obj_pose_2d = result_list[0].pose_2d
-        logging.info(f'detected obj_pose_2d: {curr_obj_pose_2d}')
+        logger.info(f'detected obj_pose_2d: {curr_obj_pose_2d}')
 
         # 计算目标末端位姿增量
         curr_T_base_end = arm.get_pose()
@@ -347,13 +363,13 @@ def do_grasp(T_end_cam: np.ndarray,
                                              tmpl_dict,
                                              curr_T_base_end,
                                              curr_obj_pose_2d)
-        logging.info(f'computed delta_T_end: \n{delta_T_end}')
+        logger.info(f'computed delta_T_end: \n{delta_T_end}')
 
         delta_dist = np.linalg.norm(delta_T_end[0:3, 3])
         delta_angle = np.arccos((np.trace(delta_T_end[0:3, 0:3]) - 1) / 2)
-        logging.info(f'delta_dist(m): {delta_dist:.4f}, delta_angle(deg): {delta_angle * 180.0 / np.pi:.4f}')
+        logger.info(f'delta_dist(m): {delta_dist:.4f}, delta_angle(deg): {delta_angle * 180.0 / np.pi:.4f}')
         if delta_dist < th_delta_dist and delta_angle < th_delta_angle:
-            logging.info(f'delta_T_end is small enough, no need to move, break detecting loop')
+            logger.info(f'delta_T_end is small enough, no need to move, break detecting loop')
             break
         # end if
 
@@ -369,20 +385,20 @@ def do_grasp(T_end_cam: np.ndarray,
 
         ######## 2. 控制机械臂运动到目标位姿 ########
         print()
-        logging.info(f'grasp-step [2-{try_cnt}] , {PRINT_BLUE}move to target pose{PRINT_RESET}')
+        logger.info(f'grasp-step [2-{try_cnt}] , {PRINT_BLUE}move to target pose{PRINT_RESET}')
         if not debug_key(debug):
             return False
         # end if
 
         is_ok = arm.set_pose(target_T_base_end)
         if not is_ok:
-            logging.error(f"{PRINT_RED}move arm to target pose failed, try again.{PRINT_RESET}")
+            logger.error(f"{PRINT_RED}move arm to target pose failed, try again.{PRINT_RESET}")
             return False
         # end if
 
         try_cnt += 1
         if try_cnt >= max_try_cnt:
-            logging.error(f'{PRINT_RED}reach max try cnt {max_try_cnt}{PRINT_RESET}')
+            logger.error(f'{PRINT_RED}reach max try cnt {max_try_cnt}{PRINT_RESET}')
             return False
         # end if
     # end while
@@ -395,7 +411,7 @@ def do_grasp(T_end_cam: np.ndarray,
 
     ######## 3. 抓取物体 ########
     print()
-    logging.info(f'grasp-step [3] , {PRINT_BLUE}grasp object{PRINT_RESET}')
+    logger.info(f'grasp-step [3] , {PRINT_BLUE}grasp object{PRINT_RESET}')
     if not debug_key(debug):
         return False
     # end if
@@ -403,20 +419,20 @@ def do_grasp(T_end_cam: np.ndarray,
     # 运动到抓取位姿
     is_ok = arm.set_pose(target_T_base_end)
     if not is_ok:
-        logging.error(f"{PRINT_RED}move arm to target pose failed{PRINT_RESET}")
+        logger.error(f"{PRINT_RED}move arm to target pose failed{PRINT_RESET}")
         return False
     # end if
 
     # 合拢夹爪
     is_ok = arm.set_gripper_dist(grasp_gripper_dist - 0.01)
     if not is_ok:
-        logging.error(f"{PRINT_RED}grasp object failed.{PRINT_RESET}")
+        logger.error(f"{PRINT_RED}grasp object failed.{PRINT_RESET}")
         return False
     # end if
 
     ######## 4. 升高 ########
     print()
-    logging.info(f'grasp-step [4] , {PRINT_BLUE}move up{PRINT_RESET}')
+    logger.info(f'grasp-step [4] , {PRINT_BLUE}move up{PRINT_RESET}')
     if not debug_key(debug):
         return False
     # end if
@@ -426,7 +442,7 @@ def do_grasp(T_end_cam: np.ndarray,
     target_T_base_end[2, 3] += 0.1
     is_ok = arm.set_pose(target_T_base_end)
     if not is_ok:
-        logging.error(f"{PRINT_RED}move arm to higher pose failed.{PRINT_RESET}")
+        logger.error(f"{PRINT_RED}move arm to higher pose failed.{PRINT_RESET}")
         return False
     # end if
 
@@ -453,31 +469,31 @@ def run(T_end_cam: np.ndarray,
     max_gripper_dist = 0.08
     initial_T_base_end = compute_axis_aligned_pose(detect_T_base_end, base_axis_idx=-3, obj_axis_idx=3)  # 机械臂末端坐标系的 z 轴与基座的 -z 轴平行的位姿
     if initial_T_base_end is None:
-        logging.error(f'{PRINT_RED}failed to compute initial_T_base_end, exiting...{PRINT_RESET}')
+        logger.error(f'{PRINT_RED}failed to compute initial_T_base_end, exiting...{PRINT_RESET}')
         return
     # end if
 
     while rclpy.ok():
         print()
-        logging.info(f"{PRINT_GREEN}start loop {PRINT_RESET}")
+        logger.info(f"{PRINT_GREEN}start loop {PRINT_RESET}")
 
         ######## 0. 移动到检测位置 ########
         print()
-        logging.info(f'step [0] , {PRINT_BLUE}move to detect pose{PRINT_RESET}')
+        logger.info(f'step [0] , {PRINT_BLUE}move to detect pose{PRINT_RESET}')
         if not debug_key(debug):
             break
         # end if
 
-        logging.info(f"{PRINT_GREEN}try move arm to detect pose...{PRINT_RESET}")
+        logger.info(f"{PRINT_GREEN}try move arm to detect pose...{PRINT_RESET}")
         is_ok = arm.set_gripper_dist(max_gripper_dist)
         if not is_ok:
-            logging.error(f"{PRINT_RED}set gripper to ready dist failed.{PRINT_RESET}")
+            logger.error(f"{PRINT_RED}set gripper to ready dist failed.{PRINT_RESET}")
             break
         # end if
 
         is_ok = arm.set_pose(initial_T_base_end)
         if not is_ok:
-            logging.error(f"{PRINT_RED}move arm to detect pose failed{PRINT_RESET}")
+            logger.error(f"{PRINT_RED}move arm to detect pose failed{PRINT_RESET}")
             break
         # end if
 
@@ -495,7 +511,7 @@ def run(T_end_cam: np.ndarray,
 
         ######## -1. 丢下物体 ########
         print()
-        logging.info(f'step [-1] , {PRINT_BLUE}release object{PRINT_RESET}')
+        logger.info(f'step [-1] , {PRINT_BLUE}release object{PRINT_RESET}')
         if not debug_key(debug):
             break
         # end if
@@ -503,14 +519,14 @@ def run(T_end_cam: np.ndarray,
         # 移动到放置位置
         is_ok = arm.set_pose(place_T_base_end)
         if not is_ok:
-            logging.error(f"{PRINT_RED}move arm to place pose failed{PRINT_RESET}")
+            logger.error(f"{PRINT_RED}move arm to place pose failed{PRINT_RESET}")
             break
         # end if
 
         # 打开夹爪
         is_ok = arm.set_gripper_dist(max_gripper_dist)
         if not is_ok:
-            logging.error(f"{PRINT_RED}open gripper failed.{PRINT_RESET}")
+            logger.error(f"{PRINT_RED}open gripper failed.{PRINT_RESET}")
             break
         # end if
 
@@ -518,13 +534,13 @@ def run(T_end_cam: np.ndarray,
     # end while
 
     # 机械臂回到零点
-    arm.set_joints(arm.init_joints)
+    arm.set_joints(arm.zero_joints)
 
     # 通知主线程停止 spin 循环
     if stop_event is not None:
         stop_event.set()
 
-    logging.info('run finished.')
+    logger.info('run finished.')
     
 # end def run
 
@@ -532,11 +548,18 @@ def run(T_end_cam: np.ndarray,
 ######################################################### 主函数 #########################################################
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO,
+                        format='[%(asctime)s.%(msecs)03d][%(levelname)s][%(filename)s:%(lineno)d] %(message)s',
+                        datefmt='%m-%d %H:%M:%S',
+                        force=True)
 
     parser = argparse.ArgumentParser()
 
     parser.add_argument("--arm_index", type=int, default=0,
                         help="机械臂索引, 用于区分多机械臂系统")
+
+    parser.add_argument("--ip", type=str, default="10.42.0.101",
+                        help="机械臂 IP 地址")
 
     parser.add_argument("--cam_params_path", type=str, required=True,
                         help="相机参数文件的路径, 包含内参和畸变参数")
@@ -562,19 +585,20 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     arm_index = args.arm_index
+    ip = args.ip
 
     cam_params_path = args.cam_params_path
     calib_handeye_path = args.calib_handeye_path
 
     color_img_topic = args.color_img_topic
     if color_img_topic is None:
-        logging.error("Error: color_img_topic is not provided.")
+        logger.error("Error: color_img_topic is not provided.")
         exit(0)
     # end if
 
     tmpl_dir = args.tmpl_dir
     if tmpl_dir is None:
-        logging.error('no tmpl_dir specified, exiting')
+        logger.error('no tmpl_dir specified, exiting')
         exit(1)
     # end if
 
@@ -588,6 +612,7 @@ if __name__ == '__main__':
 
     print()
     print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f'arm ip: {PRINT_BLUE}{ip}{PRINT_RESET}')
     print(f"camera parameters file: {PRINT_BLUE}{cam_params_path}{PRINT_RESET}")
     print(f"handeye calib file: {PRINT_BLUE}{calib_handeye_path}{PRINT_RESET}")
     print(f"color image topic: {PRINT_BLUE}{color_img_topic}{PRINT_RESET}")
@@ -618,27 +643,27 @@ if __name__ == '__main__':
     tmpl_dir = os.path.normpath(tmpl_dir)  # 规范化路径
     tmpl_dict = read_tmpl_grasp_2d(tmpl_dir)
     if tmpl_dict is None:
-        logging.error(f'{PRINT_RED}failed to read grasp tmpl from {tmpl_dir}, exiting...{PRINT_RESET}')
+        logger.error(f'{PRINT_RED}failed to read grasp tmpl from {tmpl_dir}, exiting...{PRINT_RESET}')
         exit(1)
     # end if
 
     # 创建机械臂对象
-    arm = ArmWrapper(arm_index=arm_index)
+    arm = ArmWrapper(ip=ip, arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')
+        logger.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')
         exit(1)
     # end if
 
     # 设置夹爪先闭合再打开,表明程序已经启动
     is_ok = arm.set_gripper_dist(0.02)
     if not is_ok:
-        logging.error('set gripper initial position failed, exiting')
+        logger.error('set gripper initial position failed, exiting')
         exit(1)
     # end if
     time.sleep(0.5)
     is_ok = arm.set_gripper_dist(0.07)
     if not is_ok:
-        logging.error('set gripper initial position failed, exiting')
+        logger.error('set gripper initial position failed, exiting')
         exit(1)
     # end if
 
@@ -670,20 +695,20 @@ if __name__ == '__main__':
         while rclpy.ok() and not stop_event.is_set():
             rclpy.spin_once(cam_node, timeout_sec=0.1)
     except KeyboardInterrupt:
-        logging.warning('interrupted by user (Ctrl+C)')
+        logger.warning('interrupted by user (Ctrl+C)')
     finally:
-        logging.info('shutting down...')
+        logger.info('shutting down...')
 
         # 1. 机械臂回到初始位置
         try:
-            arm.set_joints(arm.init_joints)
+            arm.set_joints(arm.zero_joints)
         except Exception as e:
-            logging.warning(f'arm set_joints to init failed: {e}')
+            logger.warning(f'arm set_joints to init failed: {e}')
 
         # 2. 等待抓取子线程结束
         thd_run.join(timeout=10.0)
         if thd_run.is_alive():
-            logging.warning('run thread still alive after timeout, force proceeding.')
+            logger.warning('run thread still alive after timeout, force proceeding.')
 
         # 3. 恢复机械臂速度等级并断开连接( 从 __del__ 提前到显式调用, 确保确定性清理 )
         try:
@@ -692,7 +717,7 @@ if __name__ == '__main__':
             pass
         try:
             arm.arm.disconnect()
-            logging.info('Arm disconnected.')
+            logger.info('Arm disconnected.')
         except Exception:
             pass
 
@@ -707,7 +732,7 @@ if __name__ == '__main__':
         except Exception:
             pass
 
-        logging.info('shutdown complete.')
+        logger.info('shutdown complete.')
 
     # end try
 

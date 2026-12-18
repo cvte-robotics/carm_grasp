@@ -1,5 +1,6 @@
 """
 功能: 创建基于 AprilTag2 的 2D 抓取模板数据, 包含物体在图像上的位置和朝向信息, 以及机械臂末端位姿和夹爪距离等状态信息
+
 模板需要保存以下数据:
 - 1.末端刚好抓取到物体时的状态, 包含机械臂末端位姿和夹爪距离等信息
 - 2.相机距离物体较近时的状态, 包含机械臂末端位姿、夹爪距离、以及物体在图像上的位置和朝向等信息
@@ -7,12 +8,25 @@
 - 4.相机距离物体较远时的状态, 包含机械臂末端位姿、夹爪距离、以及物体在图像上的位置和朝向等信息
 - 5.相机距离物体较远时的状态( 在 4 的基础上, 末端在 xy 平面平移一小段距离得到 ), 包含机械臂末端位姿、夹爪距离、以及物体在图像上的位置和朝向等信息
 
+交互方式: 运行后通过键盘控制机械臂（q 退出 / z 位置模式 / x 拖动模式 / a 对齐 Z 轴 / </> 切换模板 / e 执行 / s 保存当前模板等）。
+函数 save_state(): 采集并保存当前模板状态（图像、末端位姿、夹爪距离、物体 2D 位姿等）。
+
+命令行参数:
+  --arm_index        机械臂索引（默认 0）
+  --ip                 机械臂 IP 地址（默认 10.42.0.101）
+  --cam_params_path  相机参数 JSON 路径（必填）
+  --color_img_topic  RGB 图像 ROS2 话题（必填）
+  --tmpl_dir         模板保存目录（必填）
+
+依赖: ROS2 (rclpy)、apriltag2、OpenCV、本工程 core 模块
 """
 
 import argparse
 import os
 import sys
 import logging
+
+logger = logging.getLogger(__name__)
 import time
 import json
 
@@ -57,7 +71,7 @@ def save_state(cam_node: CamNode,
     # 获取图像
     imgs = cam_node.get_frames(do_spin_once=True)
     if imgs is None:
-        logging.error(f'{PRINT_RED}failed to get images, skip saving tmpl{PRINT_RESET}')
+        logger.error(f'{PRINT_RED}failed to get images, skip saving tmpl{PRINT_RESET}')
         return
     # end if
     rgb_img = imgs[0][0]  # 取第一帧第一摄像头图像
@@ -77,7 +91,7 @@ def save_state(cam_node: CamNode,
 
         result_list, msg = matcher.match(rgb_img, top_k=1)
         if len(result_list) == 0:
-            logging.warning(f'{PRINT_YELLOW}no match found, skip saving tmpl, {msg}{PRINT_RESET}')
+            logger.warning(f'{PRINT_YELLOW}no match found, skip saving tmpl, {msg}{PRINT_RESET}')
             return
         # end if
 
@@ -93,23 +107,30 @@ def save_state(cam_node: CamNode,
     # 保存模板数据
     img_path = os.path.join(save_dir, f'color.png')
     cv2.imwrite(img_path, cv2.cvtColor(rgb_img, cv2.COLOR_RGB2BGR))
-    logging.info(f'saved image to: {PRINT_GREEN}{img_path}{PRINT_RESET}')
+    logger.info(f'saved image to: {PRINT_GREEN}{img_path}{PRINT_RESET}')
 
     file_path = os.path.join(save_dir, f'state.json')
     with open(file_path, 'w') as f:
         json.dump(data_dict, f, indent=4)
-    logging.info(f'saved state to: {PRINT_GREEN}{file_path}{PRINT_RESET}')
+    logger.info(f'saved state to: {PRINT_GREEN}{file_path}{PRINT_RESET}')
 # end def save_state
 
 
 ######################################################### 主函数 #########################################################
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO,
+                        format='[%(asctime)s.%(msecs)03d][%(levelname)s][%(filename)s:%(lineno)d] %(message)s',
+                        datefmt='%m-%d %H:%M:%S',
+                        force=True)
 
     parser = argparse.ArgumentParser()
 
     parser.add_argument("--arm_index", type=int, default=0,
                         help="机械臂索引, 用于区分多机械臂系统")
+
+    parser.add_argument("--ip", type=str, default="10.42.0.101",
+                        help="机械臂 IP 地址")
 
     parser.add_argument("--cam_params_path", type=str, required=True,
                         help="相机参数文件的路径, 包含内参和畸变参数")
@@ -123,23 +144,25 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     arm_index = args.arm_index
+    ip = args.ip
 
     cam_params_path = args.cam_params_path
 
     color_img_topic = args.color_img_topic
     if color_img_topic is None:
-        logging.error("Error: color_img_topic is not provided.")
+        logger.error("Error: color_img_topic is not provided.")
         exit(0)
     # end if
 
     tmpl_dir = args.tmpl_dir
     if tmpl_dir is None:
-        logging.error('no tmpl_dir specified, exiting')
+        logger.error('no tmpl_dir specified, exiting')
         exit(1)
     # end if
 
     print()
     print(f'arm index: {PRINT_BLUE}{arm_index}{PRINT_RESET}')
+    print(f'arm ip: {PRINT_BLUE}{ip}{PRINT_RESET}')
     print(f"camera parameters file: {PRINT_BLUE}{cam_params_path}{PRINT_RESET}")
     print(f"color image topic: {PRINT_BLUE}{color_img_topic}{PRINT_RESET}")
     print(f'grasp_2d template will be saved to: {PRINT_GREEN}{tmpl_dir}{PRINT_RESET}')
@@ -158,9 +181,9 @@ if __name__ == '__main__':
     os.makedirs(tmpl_dir, exist_ok=True)
 
     # 创建机械臂对象
-    arm = ArmWrapper(arm_index=arm_index)
+    arm = ArmWrapper(ip=ip, arm_index=arm_index)
     if not arm.is_connected():
-        logging.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')
+        logger.error(f'{PRINT_RED}failed to connect to arm, exiting {PRINT_RESET}')
         exit(1)
     # end if
 
@@ -186,21 +209,21 @@ if __name__ == '__main__':
 
     while rclpy.ok():
 
-        key = keyboard_reader.read_key()
+        key = keyboard_reader.get()
         if key is None:
             time.sleep(0.03)
             continue
         # end if
-        # logging.info(f'pressed: {key}')
+        # logger.info(f'pressed: {key}')
         print()
 
         if key == 'q':  # 退出
-            logging.info('exiting...')
+            logger.info('exiting...')
             break
         # end if
 
         if key == 'a':   # 调整末端的 z 轴方向, 使它与基座的 z 轴平行
-            logging.info(f'{PRINT_BLUE}调整末端的 z 轴方向 ...{PRINT_RESET}')
+            logger.info(f'{PRINT_BLUE}调整末端的 z 轴方向 ...{PRINT_RESET}')
 
             T_base_end = arm.get_pose()
             target_T_base_end = compute_axis_aligned_pose(T_base_end, base_axis_idx=-3, obj_axis_idx=3)
@@ -208,10 +231,10 @@ if __name__ == '__main__':
                 continue
             # end if
 
-            logging.info(f'try move to new T_base_end:\n{target_T_base_end}')
+            logger.info(f'try move to new T_base_end:\n{target_T_base_end}')
             is_ok = arm.set_pose(target_T_base_end)
             if not is_ok:
-                logging.warning('failed to move to new T_base_end')
+                logger.warning('failed to move to new T_base_end')
             # end if
             print()
         # end if
@@ -222,15 +245,15 @@ if __name__ == '__main__':
         if key == ',':  # 缩小夹爪
             set_dist = gripper_dist - gripper_step
             arm.set_gripper_dist(set_dist)
-            logging.info(f'set gripper {gripper_dist:.3f} -->> {set_dist:.3f}, actual: {arm.get_gripper_dist():.3f}')
+            logger.info(f'set gripper {gripper_dist:.3f} -->> {set_dist:.3f}, actual: {arm.get_gripper_dist():.3f}')
         elif key == '.':  # 放大夹爪
             set_dist = gripper_dist + gripper_step
             arm.set_gripper_dist(set_dist)
-            logging.info(f'set gripper {gripper_dist:.3f} -->> {set_dist:.3f}, actual: {arm.get_gripper_dist():.3f}')
+            logger.info(f'set gripper {gripper_dist:.3f} -->> {set_dist:.3f}, actual: {arm.get_gripper_dist():.3f}')
         # end if
 
         if key == 'g':  # 保存抓取时的状态
-            logging.info(f'{PRINT_BLUE}开始保存抓取时的状态 ...{PRINT_RESET}')
+            logger.info(f'{PRINT_BLUE}开始保存抓取时的状态 ...{PRINT_RESET}')
 
             save_dir = os.path.join(tmpl_dir, 'grasp')
             os.makedirs(save_dir, exist_ok=True)
@@ -241,7 +264,7 @@ if __name__ == '__main__':
         # end if
 
         if key == 'n':  # 保存相机距离物体较近时的状态
-            logging.info(f'{PRINT_BLUE}开始保存相机距离物体较近时的状态 ...{PRINT_RESET}')
+            logger.info(f'{PRINT_BLUE}开始保存相机距离物体较近时的状态 ...{PRINT_RESET}')
 
             save_dir = os.path.join(tmpl_dir, 'near')
             os.makedirs(save_dir, exist_ok=True)
@@ -253,7 +276,7 @@ if __name__ == '__main__':
         # end if
 
         if key == 'b':  # 保存相机距离物体较近时的状态, 即在当前位置的基础上在XY平面上移动一小段距离
-            logging.info(f'{PRINT_BLUE}开始保存下一个相机距离物体较近时的状态 ...{PRINT_RESET}')
+            logger.info(f'{PRINT_BLUE}开始保存下一个相机距离物体较近时的状态 ...{PRINT_RESET}')
 
             save_dir = os.path.join(tmpl_dir, 'next_near')
             os.makedirs(save_dir, exist_ok=True)
@@ -265,7 +288,7 @@ if __name__ == '__main__':
         # end if
 
         if key == 'f':  # 保存相机距离物体较远时的状态
-            logging.info(f'{PRINT_BLUE}开始保存相机距离物体较远时的状态 ...{PRINT_RESET}')
+            logger.info(f'{PRINT_BLUE}开始保存相机距离物体较远时的状态 ...{PRINT_RESET}')
 
             save_dir = os.path.join(tmpl_dir, 'far')
             os.makedirs(save_dir, exist_ok=True)
@@ -277,7 +300,7 @@ if __name__ == '__main__':
         # end if
 
         if key == 'd':  # 保存相机距离物体较远时的状态, 即在当前位置的基础上在XY平面上移动一小段距离
-            logging.info(f'{PRINT_BLUE}开始保存下一个相机距离物体较远时的状态 ...{PRINT_RESET}')
+            logger.info(f'{PRINT_BLUE}开始保存下一个相机距离物体较远时的状态 ...{PRINT_RESET}')
 
             save_dir = os.path.join(tmpl_dir, 'next_far')
             os.makedirs(save_dir, exist_ok=True)

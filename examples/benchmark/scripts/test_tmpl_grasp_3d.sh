@@ -14,6 +14,9 @@ echo
 
 ############################################## 参数配置 ##############################################
 
+# 机械臂 IP 地址
+ip="10.42.0.101"
+
 # 机械臂索引, 用于区分多机械臂系统
 arm_index=0
 
@@ -40,22 +43,27 @@ tmpl_dir="${root_dir}/demo/data/benchmark/g305/grasp_3d"
 # tmpl_dir="${root_dir}/data/benchmark/tmpl/grasp_3d"  
 
 # 检测状态下的末端位姿 [tx, ty, tz, qx, qy, qz, qw]
-detect_pose="[0.23461400, -0.00283822, 0.37560500, -0.98545709, -0.06961281, -0.15494201, 0.00462010]"  
+detect_pose="[0.28007891, -0.05623256, 0.38373538, 0.99548216, -0.09494840, 0.00024281, 0.00011446]"  
 
 # 放置状态下的末端位姿 [tx, ty, tz, qx, qy, qz, qw]
-place_pose="[0.06029420, 0.28073100, 0.25423200, 0.72462909, 0.68913908, -0.00001507, 0.00008348]"
+place_pose="[0.09492984, 0.33422564, 0.19450926, -0.78975835, -0.61341804, -0.00021446, 0.00009725]"
 
+
+# 将参数传递给 Python 脚本
+args=(
+    --arm_index ${arm_index}
+    --ip "${ip}"
+    --cam_params_path ${cam_params_path}
+    --calib_handeye_path ${calib_handeye_path}
+    --calib_gripper_path ${calib_gripper_path}
+    --color_img_topic ${color_img_topic}
+    --depth_img_topic ${depth_img_topic}
+    --tmpl_dir ${tmpl_dir}
+    --detect_pose "${detect_pose}"
+    --place_pose "${place_pose}"
+    # --debug
+)
 
 ############################################## 可执行程序 ##############################################
 
-python3 ${script_dir}/../src/test_tmpl_grasp_3d.py \
-    --arm_index ${arm_index} \
-    --cam_params_path ${cam_params_path} \
-    --calib_handeye_path ${calib_handeye_path} \
-    --calib_gripper_path ${calib_gripper_path} \
-    --color_img_topic ${color_img_topic} \
-    --depth_img_topic ${depth_img_topic} \
-    --tmpl_dir ${tmpl_dir} \
-    --detect_pose "${detect_pose}" \
-    --place_pose "${place_pose}" \
-    # --debug
+python3 ${script_dir}/../src/test_tmpl_grasp_3d.py "${args[@]}" "$@"
